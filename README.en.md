@@ -6,7 +6,7 @@
 
 Send a request to the supervisor in the chat center. It breaks down the work and assigns subtasks based on each agent's role. Follow progress and find deliverables from the same app, or click a character or envelope in the Pixel Office for details.
 
-[Download for macOS](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.1/Lankou-Workbench-macOS-Universal.dmg) · [Download for Windows x64](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.1/Lankou-Workbench-0.1.1-Windows-x64-Setup.exe) · [Release notes](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/tag/v0.1.1#user-content-english)
+[Download for macOS](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.1/Lankou-Workbench-macOS-Universal.dmg) · [Download for Windows x64](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.1/Lankou-Workbench-0.1.1-Windows-x64-Setup.exe) · [Release notes](docs/releases/v0.1.1.en.md)
 
 ![Pixel Office in the native macOS app, with the agent team on the left and workstations and lounge areas on the right](docs/images/macos-pixel-office.jpg)
 
