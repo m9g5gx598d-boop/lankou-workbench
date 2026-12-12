@@ -170,6 +170,9 @@ function refreshNavigation() {
     item.classList.toggle('active', item.dataset.page === page && (page !== 'chat' || project === '总控'));
   }
   const rooms = data.catalogs?.[agentId] || [];
+  const schedule = $('#schedule-count');
+  schedule.textContent = data.automations.length;
+  schedule.hidden = !data.automations.length;
   const ordered = data.agents.slice().sort((a,b) => a.id === 'brain' ? -1 : b.id === 'brain' ? 1 : 0);
   const agentSignature = JSON.stringify([ordered,agentId,page]);
   if ($('#agents-nav').dataset.signature !== agentSignature) {
@@ -350,7 +353,14 @@ function renderTasks() {
     item.append(heading,element('p',task.result || task.progress || task.prompt,'answer'));
     return item;
   }));
-  if (!filtered.length) list.append(element('p','开始对话','muted'));
+  if (!filtered.length) {
+    const empty = element('div',null,'chat-empty');
+    const icon = element('span',null,'chat-empty-icon');
+    icon.setAttribute('aria-hidden','true');
+    empty.append(icon,element('h2','开始对话'),
+      element('p','给当前 Agent 发一条指令，或在左侧点选已有任务继续。','muted'));
+    list.append(empty);
+  }
   if (atBottom) list.scrollTop = list.scrollHeight;
 
 }
@@ -963,15 +973,33 @@ $('#open-files').onclick = async () => {
   try {
     const files = await api('/api/files');
     const inputSearch = input('search');
-    inputSearch.placeholder = '搜索文件名或项目';
-    const list = element('div');
+    inputSearch.placeholder = '搜索文件名、项目或 Agent…';
+    const filter = select([['all','全部'],...data.agents.filter(agent=>agent.id!=='brain').map(agent=>[agent.id,agent.name])],'all');
+    filter.setAttribute('aria-label','按员工筛选产出文件');
+    const list = element('div',null,'file-list');
     function draw() {
-      const matches = files.filter(file => (file.name + ' ' + file.project).toLowerCase().includes(inputSearch.value.toLowerCase()));
-      list.replaceChildren(...matches.slice(0,30).map(file => card(element('strong',file.name),element('p',file.project,'muted'))));
-      if (!matches.length) list.append(element('p','暂无产出文件。','muted'));
+      const query = inputSearch.value.toLowerCase().trim();
+      const matches = files.filter(file => (filter.value === 'all' || file.agentId === filter.value) &&
+        (file.name+' '+file.project+' '+file.agentName).toLowerCase().includes(query));
+      $('#file-count').textContent = matches.length;
+      list.replaceChildren(...matches.slice(0,60).map(file => {
+        const open = reveal => api('/api/files/open',{path:file.path,reveal});
+        const entry = button('',()=>open(false),'file-row');
+        const desc = element('span',null,'row');
+        desc.append(element('small',file.agentName,'tag'),element('small',file.project,'muted'));
+        entry.append(element('strong',file.name),desc);
+        entry.title = file.name;
+        withContextMenu(entry,()=>[
+          ['打开文件',()=>open(false)],
+          ['在文件夹中显示',()=>open(true)],
+          ['复制路径',()=>navigator.clipboard.writeText(file.path)]
+        ]);
+        return entry;
+      }));
+      if (!matches.length) list.append(element('p','暂无匹配的产出文件','muted'));
     }
-    inputSearch.oninput = draw;
-    $('#file-content').replaceChildren(inputSearch,list);
+    inputSearch.oninput = filter.onchange = draw;
+    $('#file-content').replaceChildren(inputSearch,filter,list);
     draw();
   } catch(error) { notice(error.message); }
 };
@@ -984,6 +1012,10 @@ window.addEventListener('message',event => {
 });
 $('#enter').onclick = () => { $('#intro').hidden = true; };
 document.documentElement.dataset.theme = appearance;
+if (navigator.windowControlsOverlay?.visible) document.body.classList.add('native-window-overlay');
+navigator.windowControlsOverlay?.addEventListener('geometrychange', event => {
+  document.body.classList.toggle('native-window-overlay',event.visible);
+});
 for (const item of document.querySelectorAll('[data-page]')) item.onclick = () => navigate(item.dataset.page);
 $('#add-project').onclick = () => {
   const form = element('form');

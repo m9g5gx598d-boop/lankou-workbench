@@ -43,7 +43,13 @@ app.whenReady().then(async () => {
     callback(permission === 'notifications' && new URL(details.requestingUrl).origin === origin);
   });
   function createWindow() {
+    const windowsTitleBar = process.platform === 'win32' ? {
+      titleBarStyle:'hidden',
+      titleBarOverlay:{ color:'#0d111c', symbolColor:'#edf3ff', height:48 },
+      autoHideMenuBar:true
+    } : {};
     const win = new BrowserWindow({
+      ...windowsTitleBar,
       width: 1200, height: 840, minWidth: 850, minHeight: 640, backgroundColor: '#0b1020',
       icon: join(app.getAppPath(), 'assets', 'LankouLogo.png'),
       webPreferences: { session: isolated, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false }

@@ -26,7 +26,7 @@
     <button data-page="chat"><i>▱</i>对话中心</button>
     <button data-page="skills"><i>◈</i>技能中心</button>
     <button data-page="office"><i>◇</i>像素办公室</button>
-    <button data-page="schedule"><i>◷</i>定时任务</button>
+    <button data-page="schedule"><i>◷</i>定时任务<span id="schedule-count" class="project-count" hidden></span></button>
     <button data-page="mobile"><i>▯</i>小助理</button>
   </nav>
   <section class="rooms"><h2>Agent 团队</h2><div id="agents-nav"></div><button id="quick-add-agent"><i>＋</i>添加 Agent</button></section>
@@ -37,6 +37,6 @@
 <section role="status" id="notice" aria-live="polite"></section>
 <div id="page"></div>
 </main>
-<aside id="file-panel" class="produced" hidden><div class="row task-status"><h2>产出文件</h2><button id="close-files" aria-label="关闭产出文件">×</button></div><div id="file-content"></div></aside>
+<aside id="file-panel" class="produced" hidden><div class="row task-status"><h2>产出文件</h2><span id="file-count" class="tag"></span><button id="close-files" aria-label="关闭产出文件">×</button></div><div id="file-content"></div></aside>
 <dialog id="dialog"><div id="dialog-content"></div><button id="dialog-close">关闭</button></dialog>
 </body></html>

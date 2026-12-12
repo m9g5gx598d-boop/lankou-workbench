@@ -385,10 +385,25 @@ async function projectFiles() {
     for (const entry of (await readdir(dir, { withFileTypes: true }).catch(() => [])).slice(0, 100)) {
       if (!entry.isFile() || entry.name.startsWith('.')) continue;
       const updated = await stat(join(dir, entry.name)).catch(() => null);
-      if (updated) files.push({ project, name: entry.name, path: join(dir, entry.name), updated: updated.mtime.toISOString() });
+      if (updated) {
+        const owner = tasks.findLast(item => item.agentId !== 'brain' && item.project === project && !item.projectPath);
+        files.push({ project, name:entry.name, path:join(dir,entry.name), updated:updated.mtime.toISOString(),
+          agentId:owner?.agentId || 'codex', agentName:owner?.agent || 'Codex' });
+      }
     }
   }
   return files.sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 100);
+}
+
+async function openLocalPath(target, reveal = false) {
+  const windows = process.platform === 'win32';
+  const mac = process.platform === 'darwin';
+  const opener = windows ? 'explorer.exe' : mac ? 'open' : 'xdg-open';
+  const args = reveal && windows ? ['/select,' + target] : reveal && mac ? ['-R',target] :
+    [reveal ? dirname(target) : target];
+  const window = spawn(opener,args,{detached:true,stdio:'ignore',windowsHide:false});
+  await new Promise((resolve,reject) => { window.once('spawn',resolve); window.once('error',reject); });
+  window.unref();
 }
 
 function validRoom(name) {
@@ -448,7 +463,7 @@ const server = createServer(async (req, res) => {
     });
     return res.end(content);
   }
-  if (req.method === 'POST' && ['/api/tasks','/api/tasks/cancel','/api/tasks/retry','/api/projects','/api/projects/delete','/api/projects/open','/api/automations','/api/automations/toggle','/api/automations/run','/api/agents','/api/agents/test','/api/agents/delete'].includes(req.url)) {
+  if (req.method === 'POST' && ['/api/tasks','/api/tasks/cancel','/api/tasks/retry','/api/projects','/api/projects/delete','/api/projects/open','/api/files/open','/api/automations','/api/automations/toggle','/api/automations/run','/api/agents','/api/agents/test','/api/agents/delete'].includes(req.url)) {
     const allowedOrigins = [origin, 'http://localhost:' + port];
     if (req.headers.origin && !allowedOrigins.includes(req.headers.origin)) return json({}, 403);
     try {
@@ -475,11 +490,14 @@ const server = createServer(async (req, res) => {
         if (!folder || !(await stat(folder).catch(() => null))?.isDirectory()) {
           return json({ error: '本机找不到此工作间文件夹。' },404);
         }
-        const opener = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
-        const window = spawn(opener,[folder],{detached:true,stdio:'ignore',windowsHide:false});
-        await new Promise((resolve,reject) => { window.once('spawn',resolve); window.once('error',reject); });
-        window.unref();
+        await openLocalPath(folder);
         return json({ ok:true });
+      }
+      if (req.url === '/api/files/open') {
+        const file = (await projectFiles()).find(item => item.path === parsed.path);
+        if (!file) return json({ error:'本机找不到此产出文件。' },404);
+        await openLocalPath(file.path, parsed.reveal === true);
+        return json({ok:true});
       }
       if (req.url === '/api/projects/delete') {
         const name = String(parsed.name || '').trim();

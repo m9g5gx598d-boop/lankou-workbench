@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
 import { setTimeout as schedule, clearTimeout } from 'node:timers';
@@ -62,14 +62,33 @@ try {
     pending.get(result.id)?.(result);
     pending.delete(result.id);
   };
-  const evaluate=expression=>new Promise((resolve,reject)=>{
+  const command=(method,params)=>new Promise((resolve,reject)=>{
     const request=++id;
     pending.set(request,result=>{
-      if (result.error || result.result.exceptionDetails) reject(Error(JSON.stringify(result)));
-      else resolve(result.result.result.value);
+      if (result.error || result.result?.exceptionDetails) reject(Error(JSON.stringify(result)));
+      else resolve(result.result);
     });
-    ws.send(JSON.stringify({id:request,method:'Runtime.evaluate',params:{expression,awaitPromise:true,returnByValue:true}}));
+    ws.send(JSON.stringify({id:request,method,params}));
   });
+  const evaluate=async expression => (await command('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true}))
+    .result.value;
+  async function rightClick(expression) {
+    const rect = await evaluate(`(() => { const {x,y,width,height} = (${expression}).getBoundingClientRect();
+      return { x:x + width/2,y:y + height/2 }; })()`);
+    await command('Input.dispatchMouseEvent',{type:'mousePressed',...rect,button:'right',buttons:2,clickCount:1});
+    await command('Input.dispatchMouseEvent',{type:'mouseReleased',...rect,button:'right',buttons:0,clickCount:1});
+  }
+  async function screenshot(name) {
+    const dir = process.env.WORKBENCH_UI_EVIDENCE;
+    if (!dir) return;
+    await mkdir(dir,{recursive:true});
+    const result=await command('Page.captureScreenshot',{format:'png'});
+    await writeFile(join(dir,name+'.png'),Buffer.from(result.data,'base64'));
+  }
+  const defaultMotion = await evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches");
+  console.log('System reduced-motion preference:',defaultMotion);
+  await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+  assert.equal(await evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches"),false);
   const api=async (path, value) => evaluate(`fetch(${JSON.stringify(path)}, {method:'POST',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify(value))}}).then(r=>r.json())`);
   await check(()=>evaluate("Boolean(document.querySelector('#enter')?.onclick)"),'renderer boot');
   await evaluate("document.querySelector('#enter').click(); document.querySelector('[data-page=mobile]').click(); true");
@@ -87,12 +106,15 @@ try {
   assert.ok(workerId);
   const selector=JSON.stringify('.actor[data-agent="'+workerId+'"]');
   await check(()=>evaluate("document.querySelector('#agents-nav').textContent.includes('验收员工')"),'employee is visible');
-  await evaluate(`[...document.querySelectorAll('#agents-nav button')].find(item=>item.textContent.includes('验收员工')).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:140,clientY:240})); true`);
+  const employee = "[...document.querySelectorAll('#agents-nav button')].find(item=>item.textContent.includes('验收员工'))";
+  await rightClick(employee);
   await check(()=>evaluate("document.querySelector('.context-menu')?.textContent.includes('设置…删除…')"),'agent right-click commands');
   await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})); [...document.querySelectorAll('#agents-nav button')].find(item=>item.textContent.includes('验收员工')).click(); true`);
   await check(()=>evaluate("document.querySelector('#projects-heading').textContent.includes('验收员工 · 项目与任务')"),'projects follow selected agent');
-  await evaluate("document.querySelector('.project-row').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:140,clientY:360})); true");
+  await evaluate("document.querySelector('.project-row').scrollIntoView({block:'center'}); true");
+  await rightClick("document.querySelector('.project-row > button:last-child')");
   await check(()=>evaluate("document.querySelector('.context-menu')?.textContent.includes('打开本地文件夹删除工作间')"),'project right-click commands');
+  await screenshot('project-context-menu');
   await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})); document.querySelector('[data-page=chat]').click(); true");
   assert.equal(await evaluate("document.querySelector('#project-section').hidden"),true);
   console.log('Desktop UI verified agent and project right-click menus and agent-scoped project navigation.');
@@ -126,6 +148,7 @@ try {
   await check(async()=>await pose()==='seated-desk','employee returns and sits at desk',30000);
   await evaluate("document.querySelector('.task-envelope:not([hidden])').click(); true");
   await check(()=>evaluate("!document.querySelector('.office-panel').hidden && document.querySelector('.office-panel').textContent.includes('验收办公室派单')"),'envelope opens assigned task');
+  await screenshot('office-task-progress');
   console.log('Desktop UI verified lounge, stable sprite frames, boss handoff, desk seating, and task envelope.');
 } finally {
   ws?.close();
