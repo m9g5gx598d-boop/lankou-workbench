@@ -123,6 +123,11 @@ try {
   await check(()=>evaluate("document.querySelector('.market-config h2').textContent==='豆包'"),'vendor-specific setup');
   assert.equal(await evaluate("document.querySelector('#dialog-content select').parentElement.hidden"),true);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('#dialog-content select')[1].options].map(item=>item.textContent)"),['API','本机 CLI']);
+  await check(()=>evaluate("document.querySelectorAll('.vendor').length===16"),'all native vendor presets are present');
+  await evaluate("const search=document.querySelector('[name=vendor-search]'); search.value='DeepSeek'; search.dispatchEvent(new Event('input')); true");
+  await check(()=>evaluate("document.querySelectorAll('.vendor').length===1 && document.querySelector('.vendor strong').textContent==='DeepSeek'"),'vendor search filters the left pane');
+  await evaluate("const search=document.querySelector('[name=vendor-search]'); search.value=''; search.dispatchEvent(new Event('input')); true");
+  await screenshot('agent-market');
   await evaluate("document.querySelector('#dialog-close').click(); true");
   await evaluate("document.querySelector('#settings').click(); true");
   await check(()=>evaluate("document.querySelector('.settings-tabs')?.textContent.includes('Agent 与人格外观与开场桌面宠物')"),'native-style settings tabs');
@@ -132,6 +137,8 @@ try {
   await check(()=>evaluate("document.documentElement.style.getPropertyValue('--bg')==='#272e33'"),'theme changes on selection');
   await evaluate("[...document.querySelectorAll('.appearance-settings button')].find(item=>item.textContent==='恢复默认').click(); true");
   await evaluate("document.querySelector('#dialog-close').click(); true");
+  await evaluate("document.querySelector('[data-page=chat]').click(); true");
+  await check(()=>evaluate("!document.querySelector('#workflow').hidden && Boolean(document.querySelector('.chat-layout .native-composer'))"),'brain workflow and chat composer');
   await screenshot('brain-chat');
   const endpoint='http://127.0.0.1:'+mock.address().port+'/chat/completions';
   await api('/api/projects',{name:'演示'});

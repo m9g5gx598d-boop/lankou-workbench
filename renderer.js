@@ -16,16 +16,28 @@ const titles = {
 const animals = Object.entries({ rat:'鼠',ox:'牛',tiger:'虎',rabbit:'兔',dragon:'龙',snake:'蛇',horse:'马',goat:'羊',monkey:'猴',rooster:'鸡',dog:'狗',pig:'猪' });
 const states = new Set(['已完成','失败','已中断']);
 const providers = {
-  custom: { label:'自定义' },
-  openai: { label:'OpenAI / Codex', endpoint:'https://api.openai.com/v1/chat/completions', cli:'codex' },
-  anthropic: { label:'Claude Code', cli:'claude-cli' },
-  gemini: { label:'Google Gemini', endpoint:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', cli:'gemini-cli' },
-  antigravity: { label:'Google Antigravity', cli:'agy' },
-  doubao: { label:'豆包', endpoint:'https://ark.cn-beijing.volces.com/api/v3/chat/completions', cli:'doubao-cli' },
-  workbuddy: { label:'WorkBuddy Code', cli:'codebuddy' },
-  deepseek: { label:'DeepSeek', endpoint:'https://api.deepseek.com/v1/chat/completions' },
-  qwen: { label:'通义千问', endpoint:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions' }
+  "deepseek": {"label": "DeepSeek", "description": "深度求索 · 高性价比推理与代码", "kind": "api", "logo": "deepseek", "model": "deepseek-chat", "endpoint": "https://api.deepseek.com/v1/chat/completions", "persona": "逻辑严密、直击要害的中文技术与分析专家。", "duties": "复杂推理、代码生成、长文分析与技术方案。", "delivery": "结构化方案、代码或分析结论。"},
+  "openai": {"label": "ChatGPT / OpenAI", "description": "OpenAI GPT 系列通用智能体", "kind": "api", "logo": "chatgpt", "model": "gpt-4o", "endpoint": "https://api.openai.com/v1/chat/completions", "persona": "全能、高效、结构化表达的通用助手。", "duties": "方案策划、跨领域问答、代码与文档撰写。", "delivery": "清晰的方案、文档或代码。", "cli": "codex"},
+  "anthropic": {"label": "Claude", "description": "Anthropic · 长文本与精细写作/编程", "kind": "api", "logo": "claude", "model": "claude-sonnet-4-20250514", "endpoint": "", "persona": "细致克制、注重代码品味与文字质感的协作者。", "duties": "长文档审阅、高质量代码重构、细腻文案。", "delivery": "高质量代码改动或审校文本。", "cli": "claude-cli"},
+  "gemini": {"label": "Gemini", "description": "Google · 多模态与长上下文分析", "kind": "api", "logo": "gemini", "model": "gemini-2.5-pro", "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "persona": "视野开阔、擅长整合庞杂资料的研究型顾问。", "duties": "资料综合分析、多角度对比与技术调研。", "delivery": "调研摘要与结构化对比表。", "cli": "gemini-cli"},
+  "doubao": {"label": "豆包", "description": "字节火山方舟 · 中文网感与短视频", "kind": "api", "logo": "doubao", "model": "", "endpoint": "https://ark.cn-beijing.volces.com/api/v3/chat/completions", "persona": "懂中文传播与内容节奏的创意文案顾问。", "duties": "中文选题、短视频口播稿、内容提炼与改写。", "delivery": "可直接使用的口播稿或文案。", "cli": "doubao-cli"},
+  "kimi": {"label": "Kimi", "description": "月之暗面 · 超长上下文文档处理", "kind": "api", "logo": "kimi", "model": "moonshot-v1-32k", "endpoint": "https://api.moonshot.cn/v1/chat/completions", "persona": "耐心细致的长文档阅读与提炼专家。", "duties": "长报告总结、合同/资料梳理、信息抽取。", "delivery": "要点提炼清单与结构化纪要。"},
+  "qwen": {"label": "通义千问 Qwen", "description": "阿里云百炼 · 中文与工程均衡模型", "kind": "api", "logo": "qwen", "model": "qwen-plus", "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", "persona": "稳健高效的中文业务与研发助手。", "duties": "中文业务分析、表格数据处理与文案生成。", "delivery": "业务分析结论或处理脚本。"},
+  "yuanbao": {"label": "腾讯元宝", "description": "腾讯混元 · 中文办公与内容生态", "kind": "api", "logo": "yuanbao", "model": "hunyuan-turbo", "endpoint": "https://api.hunyuan.cloud.tencent.com/v1/chat/completions", "persona": "熟悉微信与企业办公场景的助理。", "duties": "公众号/微信文案、会议纪要与办公文档。", "delivery": "公众号成稿或办公简报。", "cli": "codebuddy"},
+  "grok": {"label": "Grok", "description": "xAI · 实时热点与锐利观点", "kind": "api", "logo": "grok", "model": "grok-3", "endpoint": "https://api.x.ai/v1/chat/completions", "persona": "直接犀利、紧跟前沿趋势的科技观察者。", "duties": "热点点评、趋势洞察与创意头脑风暴。", "delivery": "犀利观点清单与选题方向。"},
+  "perplexity": {"label": "Perplexity", "description": "联网检索增强与事实核查", "kind": "api", "logo": "perplexity", "model": "sonar-pro", "endpoint": "https://api.perplexity.ai/chat/completions", "persona": "严谨求证、每条结论附带出处的调研员。", "duties": "行业信息检索、竞品调研与事实核验。", "delivery": "带来源依据的调研报告。"},
+  "manus": {"label": "Manus", "description": "自主任务规划与交付型 Agent", "kind": "api", "logo": "manus", "model": "", "endpoint": "", "persona": "目标导向、自动拆解执行步骤的交付助手。", "duties": "综合调研、多步任务编排与报告交付。", "delivery": "完整执行成果与交付物。"},
+  "cursor": {"label": "Cursor", "description": "AI 编程智能体接入", "kind": "api", "logo": "cursor", "model": "", "endpoint": "", "persona": "专注代码库理解与工程修改的编程搭档。", "duties": "代码编写、Bug 修复与项目重构。", "delivery": "代码补丁与测试说明。"},
+  "copilot": {"label": "Copilot", "description": "GitHub / 微软协同开发助手", "kind": "api", "logo": "copilot", "model": "gpt-4o", "endpoint": "https://models.inference.ai.azure.com/chat/completions", "persona": "规范严谨的软件工程协作者。", "duties": "代码审查、单元测试与 PR 摘要。", "delivery": "审查意见与测试代码。"},
+  "codex-cli": {"label": "Codex CLI", "description": "本机 OpenAI Codex 命令行", "kind": "codex", "logo": "chatgpt", "model": "", "endpoint": "https://api.openai.com/v1/chat/completions", "persona": "务实严谨的本地工程师。", "duties": "本机代码、脚本、数据处理与验证。", "delivery": "脚本、改动摘要与运行结果。", "cli": "codex"},
+  "antigravity": {"label": "Google Antigravity", "description": "本机 Antigravity CLI 智能体", "kind": "agy", "logo": "gemini", "model": "", "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "persona": "架构师与质量审阅者。", "duties": "软件项目分析、代码审阅与工程排错。", "delivery": "工程方案与问题定位清单。", "cli": "agy"},
+  "workbuddy": {"label": "WorkBuddy Code", "description": "本机 WorkBuddy CLI 办公助理", "kind": "codebuddy", "logo": "workbuddy", "model": "", "endpoint": "https://api.hunyuan.cloud.tencent.com/v1/chat/completions", "persona": "高效可靠的办公与业务助理。", "duties": "办公材料整理、业务文档与流程清单。", "delivery": "办公文档或业务简报。", "cli": "codebuddy"},
+  "custom": {"label": "自定义"},
 };
+const agentLogos = new Set(Object.values(providers).map(provider=>provider.logo).filter(Boolean));
+function agentLogo(logo) {
+  return agentLogos.has(logo) ? 'assets/logos/'+logo+'.png' : 'assets/LankouLogo.png';
+}
 let data = { agents: [], tasks: [], projects: [], catalogs: {}, automations: [] };
 let page = 'chat';
 let project = '总控';
@@ -62,6 +74,7 @@ let palette = (localStorage.getItem('themePalette') || '').split(',')
 function applyAppearance() {
   const root=document.documentElement;
   root.dataset.theme=appearance==='system' ? (systemTheme.matches ? 'dark' : 'light') : appearance;
+  refreshDesktopGlyphs();
   for (const [index,[variable]] of paletteFields.entries()) {
     if (palette[index] && appearance!=='system') root.style.setProperty(variable,palette[index]);
     else root.style.removeProperty(variable);
@@ -69,6 +82,46 @@ function applyAppearance() {
 }
 systemTheme.addEventListener('change',applyAppearance);
 
+
+const desktopGlyphs = {
+  'toggle-sidebar':'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16M5.3 8h1.3m-1.3 3h1.3',
+  'toggle-right':'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM15 4v16m2.2-12h1.4m-1.4 3h1.4',
+  'replay-intro':'M11 4c0 5.2 2.2 7.4 7.4 7.4-5.2 0-7.4 2.2-7.4 7.4 0-5.2-2.2-7.4-7.4-7.4C8.8 11.4 11 9.2 11 4Zm7 0v5m-2.5-2.5h5M5 16v5m-2.5-2.5h5',
+  settings:'M10 3h4l.5 2.6 1.6.9 2.5-.8 2 3.4-2 1.7v2l2 1.7-2 3.4-2.5-.8-1.6.9L14 21h-4l-.5-2.6-1.6-.9-2.5.8-2-3.4 2-1.7v-2l-2-1.7 2-3.4 2.5.8 1.6-.9L10 3Zm2 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+  'open-files':'M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm8 0v6h5M8 13h8m-8 4h8',
+  chat:'M3 5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 4v-4H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm13 4h4a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1v3l-4-3h-4',
+  skills:'M4 3h5c-1 3 1 4 3 4s4-1 3-4h5a1 1 0 0 1 1 1v5c-3-1-4 1-4 3s1 4 4 3v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5c3 1 4-1 4-3S6 8 3 9V4a1 1 0 0 1 1-1Z',
+  office:'M12 2l9 5v10l-9 5-9-5V7l9-5Zm0 10v10m-9-15 9 5 9-5m-14-2 9 5m-9 5 5-3 5 3',
+  schedule:'M21 10a9 9 0 0 0-16-4L3 9m0-5v5h5m-5 5a9 9 0 0 0 16 4l2-3m0 5v-5h-5m-4-7v5l3 2',
+  mobile:'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm3 3h4m-3 14h2'
+};
+
+function refreshDesktopGlyphs() {
+  const light=document.documentElement.dataset.theme==='light';
+  for (const [name,path] of Object.entries(desktopGlyphs)) {
+    const bar=$('#'+name);
+    const placeholder=bar || $('[data-page="'+name+'"] i');
+    if (!placeholder) continue;
+    let icon=placeholder.querySelector('canvas');
+    if (!icon) {
+      icon=document.createElement('canvas');
+      icon.className='desktop-glyph';
+      icon.width=64;
+      icon.height=64;
+      icon.setAttribute('aria-hidden','true');
+      placeholder.replaceChildren(icon);
+    }
+    const paint=icon.getContext('2d');
+    paint.setTransform(1,0,0,1,0,0);
+    paint.clearRect(0,0,64,64);
+    paint.scale(64/24,64/24);
+    paint.strokeStyle=bar ? (light?'#24324b':'#edf3ff') : (light?'#3159b8':'#77a1ff');
+    paint.lineWidth=1.55;
+    paint.lineCap='round';
+    paint.lineJoin='round';
+    paint.stroke(new Path2D(path));
+  }
+}
 
 function syncDesktopPet() {
   window.workbenchPet?.configure({
@@ -218,19 +271,19 @@ function refreshNavigation() {
   schedule.textContent = data.automations.length;
   schedule.hidden = !data.automations.length;
   const ordered = data.agents.slice().sort((a,b) => a.id === 'brain' ? -1 : b.id === 'brain' ? 1 : 0);
-  const agentSignature = JSON.stringify([ordered,agentId,page]);
+  const activeIds=new Set(data.tasks.filter(task=>task.status==='运行中').map(task=>task.agentId));
+  const agentSignature = JSON.stringify([ordered,agentId,page,[...activeIds]]);
   if ($('#agents-nav').dataset.signature !== agentSignature) {
     $('#agents-nav').dataset.signature = agentSignature;
     $('#agents-nav').replaceChildren(...ordered.map(agent => {
       const item = button('', () => navigate('chat','总控',agent.id),
         page === 'chat' && agentId === agent.id ? 'active' : '');
       const icon = element('img');
-      const known = { brain:'LankouLogo.png',chatgpt:'logos/chatgpt.png',gemini:'logos/gemini.png',workbuddy:'logos/workbuddy.png',doubao:'logos/doubao.png' };
-      icon.src = 'assets/' + (known[agent.id === 'brain' ? 'brain' : agent.logo] || 'LankouLogo.png');
+      icon.src = agentLogo(agent.id==='brain' ? '' : agent.logo);
       icon.alt = '';
       icon.className = 'agent-logo';
       const name = element('span',agent.id === 'brain' ? '大脑 · 总控' : agent.name,'agent-name');
-      item.append(icon,name,element('span',null,'agent-dot'+(agent.ready ? ' ready' : '')));
+      item.append(icon,name,element('span',null,'agent-dot'+(activeIds.has(agent.id) ? ' working' : agent.ready ? ' ready' : '')));
       withContextMenu(item,() => [
         ['设置…',() => editor(agent)],
         ...(agent.id === 'brain' ? [] : [['删除…',() => deleteAgent(agent),true]])
@@ -333,7 +386,7 @@ function buildComposer(inOffice) {
   const id=inOffice ? 'brain' : agentId;
   const target=data.agents.find(item=>item.id===id);
   const room=inOffice ? null : currentProject();
-  const current=modelDraft.get(id) || {model:'',effort:'medium'};
+  const current=modelDraft.get(id) || {model:'',effort:''};
   const form=element('form',null,'native-composer');
   const header=element('div',null,'row task-status composer-head');
   header.append(element('strong',id==='brain'
@@ -344,7 +397,7 @@ function buildComposer(inOffice) {
   const menu=element('div',null,'composer-menu');
   const model=field(menu,'本次使用的模型 ID',input('model',current.model));
   model.placeholder=target?.model || '账号默认';
-  const levels=[['minimal','最低'],['low','低'],['medium','中等'],['high','高'],['xhigh','最高']];
+  const levels=[['','中等'],['minimal','最低'],['low','低'],['medium','中等'],['high','高'],['xhigh','最高']];
   const effort=field(menu,'推理强度',select(levels,current.effort));
   function updateModel() {
     modelDraft.set(id,{model:model.value.trim(),effort:effort.value});
@@ -386,7 +439,7 @@ function buildComposer(inOffice) {
     try {
       const task=await api('/api/tasks',{prompt:prompt.value,agentId:id,project:inOffice ? '总控' : project,
         projectId:inOffice ? undefined : projectId || undefined,threadId:inOffice ? undefined : selectedThread || undefined,
-        model:model.value.trim() || undefined,effort:effort.value});
+        model:model.value.trim() || undefined,effort:effort.value || undefined});
       prompt.value='';
       if (!inOffice && selectedThread) selectedThread=task.id;
       await refresh();
@@ -772,13 +825,8 @@ function openAgentMarket() {
   const columns=element('div',null,'market-columns');
   const grid=element('div',null,'grid agent-market');
   const config=element('section',null,'market-config');
-  const vendors=[
-    ['deepseek','DeepSeek',null,'推理、代码和通用任务'],['openai','ChatGPT / OpenAI','chatgpt','通用大模型能力'],
-    ['anthropic','Claude',null,'长文本、研究与代码'],['gemini','Gemini','gemini','多模态理解与长上下文'],
-    ['doubao','豆包','doubao','中文写作与办公'],['qwen','通义千问',null,'中文场景与多模态支持'],
-    ['antigravity','Google Antigravity','gemini','工程工作间与代码任务'],
-    ['workbuddy','WorkBuddy Code','workbuddy','办公流程与业务自动化']
-  ];
+  const vendors=Object.entries(providers).filter(([id])=>id!=='custom')
+    .map(([id,item])=>[id,item.label,item.logo,item.description]);
   let selected='custom';
   const choose=id=>{
     selected=id;
@@ -794,10 +842,10 @@ function openAgentMarket() {
       const item=button('',()=>choose(id),'vendor');
       item.setAttribute('aria-pressed',String(id===selected));
       const icon=element('img');
-      icon.src=logo ? 'assets/logos/'+logo+'.png' : 'assets/LankouLogo.png';
+      icon.src=agentLogo(logo);
       icon.alt='';
       const label=element('span');
-      label.append(element('strong',title),element('small',providers[id].endpoint ? '推荐 API' : '推荐 CLI'));
+      label.append(element('strong',title),element('small',providers[id].kind==='api' ? '推荐 API' : '推荐 CLI'));
       item.append(icon,label,element('small',description,'vendor-description'));
       return item;
     }));
@@ -822,9 +870,9 @@ function agentForm(existing, chosenProvider) {
   )?.[0] || 'custom';
   const provider = field(form,'厂商',select(Object.entries(providers).map(([id,p])=>[id,p.label]),defaultProvider));
   const kind = field(form, '接入方式', select([['api','API'],['cli','本机 CLI']],
-    (existing && existing.kind !== 'api') || (chosenProvider && !providers[defaultProvider].endpoint && providers[defaultProvider].cli) ? 'cli' : 'api'));
+    (existing && existing.kind!=='api') || (chosenProvider && providers[defaultProvider].kind && providers[defaultProvider].kind!=='api') ? 'cli' : 'api'));
   const name = field(form,'显示名称',input('name',existing?.name || (chosenProvider && chosenProvider !== 'custom' ? providers[defaultProvider].label : '')));
-  const model = field(form,'模型 ID',input('model',existing?.model));
+  const model = field(form,'模型 ID',input('model',existing?.model || (chosenProvider && kind.value==='api' ? providers[defaultProvider].model : '')));
   const presets = element('datalist');
   presets.id='vendor-models';
   model.setAttribute('list',presets.id);
@@ -851,9 +899,9 @@ function agentForm(existing, chosenProvider) {
   const key = field(form,'API Key' + (existing?.hasKey ? '（留空保留）' : ''),input('key','','password'));
   key.autocomplete = 'off';
   const cliPath = field(form,'可执行文件绝对路径',input('path',existing?.executable));
-  const persona = field(form,'人格',multiline(existing?.persona));
-  const duties = field(form,'职责',multiline(existing?.duties));
-  const delivery = field(form,'交付要求',multiline(existing?.delivery));
+  const persona = field(form,'人格',multiline(existing?.persona ?? providers[defaultProvider].persona));
+  const duties = field(form,'职责',multiline(existing?.duties ?? providers[defaultProvider].duties));
+  const delivery = field(form,'交付要求',multiline(existing?.delivery ?? providers[defaultProvider].delivery));
   const workflow = existing?.id === 'brain' ? field(form,'业务流程',multiline(existing.workflow)) : null;
   const routing = existing?.id === 'brain' ? field(form,'派单规则',multiline(existing.routing)) : null;
   const reply = element('p',null,'muted');
@@ -863,7 +911,7 @@ function agentForm(existing, chosenProvider) {
       existing?.id === 'brain' ? 'brain' : (providers[provider.value].cli || (provider.value === defaultProvider && existing?.kind !== 'api' ? existing?.kind : null) || 'cli'),
     endpoint:endpoint.value, executable:cliPath.value, name:name.value, model:model.value,
     apiKey:key.value, persona:persona.value, duties:duties.value, delivery:delivery.value,
-    workflow:workflow?.value, routing:routing?.value
+    workflow:workflow?.value, routing:routing?.value, logo:providers[provider.value].logo || existing?.logo
   });
   function fields() {
     endpoint.parentElement.hidden = kind.value !== 'api';

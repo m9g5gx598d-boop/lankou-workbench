@@ -243,3 +243,7 @@ main[data-page=chat] #page{display:flex;min-height:0;padding:0}
 .theme-sample{display:grid;grid-template-columns:repeat(4,1fr);height:23px;border-radius:5px;overflow:hidden}
 .theme-colors input{width:42px;height:25px;padding:0;vertical-align:middle;margin-left:6px}
 .theme-colors label{min-width:105px}
+.agent-dot.working{background:var(--cyan)}
+.desktop-glyph{display:block;width:19px;height:19px}
+.windowbar .desktop-glyph{width:20px;height:20px;margin:auto}
+nav i{flex:0 0 19px}

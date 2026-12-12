@@ -457,7 +457,10 @@ const server = createServer(async (req, res) => {
     const name = req.url === '/' ? '/index.html' : req.url;
     const path = /^\/assets\/OfficeSprite-Reserve[0-3]-\d+\.png$/.test(name)
       ? join(root,'macos','Brand',name.slice('/assets/'.length)) : join(root,name.slice(1));
-    const content = await readFile(path).catch(() => null);
+    let content = await readFile(path).catch(() => null);
+    if (!content && /^\/assets\/logos\/[a-z]+\.png$/.test(name)) {
+      content = await readFile(join(root,'macos','Brand','Logos',name.slice('/assets/logos/'.length))).catch(()=>null);
+    }
     if (!content) return json({}, 404);
     res.writeHead(200, {
       'Content-Type': contentTypes[name.slice(name.lastIndexOf('.'))],
