@@ -1,0 +1,131 @@
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir, homedir } from 'node:os';
+import { setTimeout as schedule, clearTimeout } from 'node:timers';
+import { setTimeout as sleep } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+
+const check = async (fn, description, timeout=10000) => {
+  const until = Date.now()+timeout;
+  while(Date.now()<until) {
+    const value=await fn();
+    if(value) return value;
+    await sleep(140);
+  }
+  throw Error('Timed out: ' + description);
+};
+const root=await mkdtemp(join(tmpdir(),'lankou-parity-ui-'));
+let workerId;
+const workerTimers = new Set();
+const mock=createServer(async (req,res)=>{
+  let body='';
+  for await (const chunk of req) body+=chunk;
+  const {model}=JSON.parse(body);
+  if(model==='worker') await new Promise(resolve => {
+    const timer = schedule(() => { workerTimers.delete(timer); resolve(); }, 90000);
+    workerTimers.add(timer);
+  });
+  res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(model==='brain'
+    ?{reply:'已派单',jobs:[{project:'演示',agentId:workerId,prompt:'验收办公室派单'}]}
+    :{reply:'验收结束',jobs:[]})}}]}));
+});
+mock.listen(0,'127.0.0.1');
+await once(mock,'listening');
+const executable = process.env.WORKBENCH_TEST_EXE || './node_modules/.bin/electron';
+const args = [
+  '--user-data-dir='+root, '--remote-debugging-port=0', '--disable-renderer-backgrounding',
+  '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows'
+];
+if (!process.env.WORKBENCH_TEST_EXE) args.unshift('.');
+const env = { ...process.env, WORKBENCH_WEIXIN_PROJECT:'', WORKBENCH_NATIVE_HOME:root };
+if (process.platform !== 'win32' && !env.WORKBENCH_CC_CONNECT) env.WORKBENCH_CC_CONNECT=join(homedir(),'.local/bin/cc-connect');
+const electron=spawn(executable,args,{ stdio:['ignore','ignore','pipe'],env });
+let ws;
+try {
+  let port;
+  electron.stderr.on('data',bytes=>{port ||= String(bytes).match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)?.[1];});
+  port = await check(async () => port ||
+    (await readFile(join(root,'DevToolsActivePort'),'utf8').catch(() => '')).split(/\r?\n/)[0], 'DevTools port',25000);
+  const tab=await check(async()=>{
+    const tabs=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
+    return tabs.find(t=>t.type==='page' && t.url.startsWith('http://127.0.0.1:'));
+  },'workbench window',25000);
+  ws=new WebSocket(tab.webSocketDebuggerUrl);
+  await once(ws,'open');
+  let id=0;
+  const pending=new Map();
+  ws.onmessage=({data})=>{
+    const result=JSON.parse(data);
+    pending.get(result.id)?.(result);
+    pending.delete(result.id);
+  };
+  const evaluate=expression=>new Promise((resolve,reject)=>{
+    const request=++id;
+    pending.set(request,result=>{
+      if (result.error || result.result.exceptionDetails) reject(Error(JSON.stringify(result)));
+      else resolve(result.result.result.value);
+    });
+    ws.send(JSON.stringify({id:request,method:'Runtime.evaluate',params:{expression,awaitPromise:true,returnByValue:true}}));
+  });
+  const api=async (path, value) => evaluate(`fetch(${JSON.stringify(path)}, {method:'POST',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify(value))}}).then(r=>r.json())`);
+  await check(()=>evaluate("Boolean(document.querySelector('#enter')?.onclick)"),'renderer boot');
+  await evaluate("document.querySelector('#enter').click(); document.querySelector('[data-page=mobile]').click(); true");
+  await check(()=>evaluate("document.querySelector('#page .primary')?.textContent==='配置微信'"),'WeChat configuration button');
+  await evaluate("document.querySelector('#page .primary').click(); true");
+  await check(()=>evaluate("document.querySelector('dialog').open"),'QR dialog opens');
+  await check(()=>evaluate("Boolean(document.querySelector('.weixin-qr:not([hidden])')?.naturalWidth)"),'real QR in dialog',60000);
+  await evaluate("document.querySelector('#dialog-close').click(); true");
+  console.log('Desktop UI shows official WeChat QR under 配置微信.');
+  const endpoint='http://127.0.0.1:'+mock.address().port+'/chat/completions';
+  await api('/api/projects',{name:'演示'});
+  await api('/api/agents',{id:'brain',name:'大脑',kind:'api',endpoint,apiKey:'test-key',model:'brain'});
+  const worker=await api('/api/agents',{name:'验收员工',kind:'api',endpoint,apiKey:'test-key',model:'worker'});
+  workerId=worker.id;
+  assert.ok(workerId);
+  const selector=JSON.stringify('.actor[data-agent="'+workerId+'"]');
+  await check(()=>evaluate("document.querySelector('#agents-nav').textContent.includes('验收员工')"),'employee is visible');
+  await evaluate(`[...document.querySelectorAll('#agents-nav button')].find(item=>item.textContent.includes('验收员工')).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:140,clientY:240})); true`);
+  await check(()=>evaluate("document.querySelector('.context-menu')?.textContent.includes('设置…删除…')"),'agent right-click commands');
+  await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})); [...document.querySelectorAll('#agents-nav button')].find(item=>item.textContent.includes('验收员工')).click(); true`);
+  await check(()=>evaluate("document.querySelector('#projects-heading').textContent.includes('验收员工 · 项目与任务')"),'projects follow selected agent');
+  await evaluate("document.querySelector('.project-row').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:140,clientY:360})); true");
+  await check(()=>evaluate("document.querySelector('.context-menu')?.textContent.includes('打开本地文件夹删除工作间')"),'project right-click commands');
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})); document.querySelector('[data-page=chat]').click(); true");
+  assert.equal(await evaluate("document.querySelector('#project-section').hidden"),true);
+  console.log('Desktop UI verified agent and project right-click menus and agent-scoped project navigation.');
+  await evaluate("document.querySelector('[data-page=office]').click(); true");
+  const pose=()=>evaluate(`document.querySelector(${selector})?.dataset.pose`);
+  await check(async()=>await pose()==='seated-lounge','employee starts seated in lounge');
+  await evaluate(`window.testActor=document.querySelector(${selector}); true`);
+  await evaluate(`(() => {const input=document.querySelector('.office-conversation textarea'); input.value='执行办公室验收'; input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})); return true; })()`);
+  await check(async()=>await pose()==='walking','employee walks after dispatch');
+  const frames=new Set();
+  for(let i=0;i<14;i++) {
+    const sample=await evaluate(`[window.testActor===document.querySelector(${selector}), window.testActor.querySelectorAll('img').length, window.testActor.querySelector('img').getAttribute('src')]`);
+    assert.equal(sample[0],true);
+    assert.equal(sample[1],1);
+    frames.add(sample[2]);
+    await sleep(90);
+  }
+  assert.ok(frames.size>1);
+  await check(async()=>await pose()==='collecting','employee collects task at boss office',35000);
+  assert.deepEqual(await evaluate('[window.testActor.style.left,window.testActor.style.top]'),['33.8%','33.4%']);
+  await check(async()=>await pose()==='seated-desk','employee returns and sits at desk',30000);
+  await evaluate("document.querySelector('.task-envelope:not([hidden])').click(); true");
+  await check(()=>evaluate("!document.querySelector('.office-panel').hidden && document.querySelector('.office-panel').textContent.includes('验收办公室派单')"),'envelope opens assigned task');
+  console.log('Desktop UI verified lounge, stable sprite frames, boss handoff, desk seating, and task envelope.');
+} finally {
+  ws?.close();
+  if (process.platform === 'win32') {
+    const terminate=spawn('taskkill.exe',['/PID',String(electron.pid),'/T','/F'], {stdio:'ignore',windowsHide:true});
+    await once(terminate,'exit');
+  } else electron.kill();
+  if(electron.exitCode===null && electron.signalCode===null) await once(electron,'exit');
+  for (const timer of workerTimers) clearTimeout(timer);
+  mock.closeAllConnections();
+  await new Promise(resolve=>mock.close(resolve));
+  await rm(root,{recursive:true,force:true,maxRetries:3});
+}

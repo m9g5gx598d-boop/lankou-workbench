@@ -2,7 +2,7 @@ name: Build workbench installers
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'codex/windows-parity-verify']
   pull_request:
   workflow_dispatch:
 
@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   macos:
+    if: github.ref_name != 'codex/windows-parity-verify'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,6 +48,16 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run dist:win -- --publish never
+      - name: Install and exercise the Windows desktop application
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist -Filter '*Setup.exe' | Select-Object -First 1
+          $destination = Join-Path $env:RUNNER_TEMP 'LankouWorkbenchQA'
+          $process = Start-Process $setup.FullName -ArgumentList "/S /D=$destination" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer exited with $($process.ExitCode)" }
+          $env:WORKBENCH_TEST_EXE = Join-Path $destination 'Lankou Workbench.exe'
+          if (!(Test-Path $env:WORKBENCH_TEST_EXE)) { throw 'Installed executable not found' }
+          node desktop-ui.test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: lankou-windows-x64

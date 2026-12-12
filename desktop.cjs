@@ -5,13 +5,15 @@ const { join } = require('node:path');
 const { createInterface } = require('node:readline');
 
 let service;
+let quitting = false;
 if (!app.requestSingleInstanceLock()) app.quit();
 
 function launchService(key) {
   const data = join(app.getPath('userData'), 'workbench');
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', WORKBENCH_ACCESS_TOKEN: key, WORKBENCH_PORT: '0', WORKBENCH_DATA: data };
+  if (process.platform === 'win32') env.WORKBENCH_BUNDLED_CC_CONNECT = join(process.resourcesPath, 'cc-connect', 'cc-connect.exe');
   service = spawn(process.execPath, [join(app.getAppPath(), 'server.mjs')], {
-    stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true, env
+    stdio: ['ignore', 'pipe', 'inherit', 'ipc'], windowsHide: true, env
   });
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('本地工作台服务未能启动。')), 15000);
@@ -69,4 +71,11 @@ app.whenReady().then(async () => {
   app.quit();
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => service?.kill());
+app.on('before-quit', event => {
+  if (quitting || !service?.connected) return;
+  event.preventDefault();
+  quitting = true;
+  const timer = setTimeout(() => { service.kill(); app.quit(); }, 2500);
+  service.once('exit', () => { clearTimeout(timer); app.quit(); });
+  service.send('stop');
+});

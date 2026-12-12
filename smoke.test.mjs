@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -27,8 +29,26 @@ test('desktop API can configure agents, dispatch tasks, and list workspace files
   await once(mock,'listening');
   const workspaces = join(root,'workspaces');
   await mkdir(workspaces);
+  const nativeHome = join(root,'native-home');
+  const codexDir = join(nativeHome,'.codex');
+  const agyDir = join(nativeHome,'.gemini','antigravity');
+  const buddyDir = join(nativeHome,'.codebuddy','projects','buddy');
+  const nativeFolder = join(root,'编程项目');
+  await Promise.all([codexDir,agyDir,buddyDir,nativeFolder].map(path=>mkdir(path,{recursive:true})));
+  const codexDb = new DatabaseSync(join(codexDir,'state_5.sqlite'));
+  codexDb.exec('CREATE TABLE threads (id TEXT, cwd TEXT, title TEXT, updated_at INTEGER)');
+  codexDb.prepare('INSERT INTO threads VALUES (?,?,?,?)').run('c-one',nativeFolder,'Codex 项目历史',1700000000);
+  codexDb.close();
+  const agyDb = new DatabaseSync(join(agyDir,'conversation_summaries.db'));
+  agyDb.exec('CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, workspace_uris TEXT, last_modified_time TEXT, killed INTEGER)');
+  agyDb.prepare('INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?)').run('a-one','反重力项目历史','原生摘要',
+    JSON.stringify([pathToFileURL(nativeFolder).href]),'2025-01-01T00:00:00Z',0);
+  agyDb.close();
+  await writeFile(join(buddyDir,'conversation.jsonl'),JSON.stringify({
+    cwd:nativeFolder,message:{content:[{type:'text',text:'WorkBuddy 项目历史'}]}
+  }));
   const child = spawn(process.execPath, ['server.mjs'], {
-    stdio:['ignore','pipe','inherit'],env:{...process.env,WORKBENCH_DATA:root,WORKBENCH_PROJECTS:workspaces,WORKBENCH_PORT:'0',WORKBENCH_ACCESS_TOKEN:key}
+    stdio:['ignore','pipe','inherit'],env:{...process.env,WORKBENCH_DATA:root,WORKBENCH_NATIVE_HOME:nativeHome,WORKBENCH_PROJECTS:workspaces,WORKBENCH_PORT:'0',WORKBENCH_ACCESS_TOKEN:key}
   });
   t.after(async () => {
     child.kill();
@@ -52,9 +72,20 @@ test('desktop API can configure agents, dispatch tasks, and list workspace files
   assert.equal((await request('/api/state',undefined,{origin:'https://example.com'})).status,403);
   assert.equal((await request('/')).status,200);
   assert.equal((await request('/renderer.js')).status,200);
+  assert.match((await request('/office-motion.mjs')).headers.get('content-type'), /javascript/);
+  assert.equal((await request('/assets/OfficeSprite-Reserve0-3.png')).status,200);
+  assert.equal((await fetch(base+'/api/mobile/qr?attempt=test')).status,403);
+  assert.equal((await request('/api/mobile/qr?attempt=test')).status,404);
   assert.equal((await request('/api/projects',{name:'..'})).status,400);
   assert.equal((await request('/api/projects',{name:'NUL'})).status,400);
   await call('/api/projects',{name:'演示'});
+  const catalog = (await call('/api/state')).catalogs;
+  assert.equal(catalog.codex.find(room=>!room.local).items[0].title,'Codex 项目历史');
+  assert.equal(catalog.antigravity.find(room=>!room.local).items[0].preview,'原生摘要');
+  assert.equal(catalog.workbuddy.find(room=>!room.local).items[0].title,'WorkBuddy 项目历史');
+  assert.ok(catalog.gemini.every(room=>room.local));
+  assert.equal(catalog.brain,undefined);
+  assert.equal((await request('/api/projects/open',{agentId:'gemini',projectId:'native:' + nativeFolder})).status,404);
   const endpoint = 'http://127.0.0.1:' + mock.address().port + '/chat/completions';
   const settings = {kind:'api',endpoint,apiKey:'example-key'};
   await call('/api/agents',{...settings,id:'brain',name:'大脑',model:'supervisor'});
@@ -75,4 +106,25 @@ test('desktop API can configure agents, dispatch tasks, and list workspace files
   assert.equal((await call('/api/files'))[0].name,'摘要.md');
   const schedule = await call('/api/automations',{name:'每日摘要',schedule:'每天 09:00',agentId:workerId,prompt:'整理摘要'});
   assert.equal(schedule.automations[0].status,'ACTIVE');
+});
+
+test('office dispatch visits the brain before seating using consistent directional frames', async () => {
+  const { atSeat, collectFromDesk, desks, employeeRoute, routeSteps, walkFrame } = await import('./office-motion.mjs');
+  for (const [index, desk] of desks.entries()) {
+    const path = employeeRoute(index, 'desk', true);
+    const collect = path.findIndex(point => point[2] === 'collect');
+    assert.deepEqual(path[0], atSeat(index));
+    assert.deepEqual(path[collect], [.338,.334,'collect']);
+    assert.deepEqual(path.at(-1), desk);
+    const trace = routeSteps(path);
+    assert.equal(trace.find(step => step.to[2] === 'collect').hold,700);
+    assert.equal(trace.at(-1).duration,1);
+    const deskDispatch = collectFromDesk(index);
+    assert.deepEqual(deskDispatch.at(0),desk);
+    assert.deepEqual(deskDispatch.at(-1),desk);
+    assert.equal(deskDispatch.filter(point => point[2] === 'collect').length,1);
+  }
+  assert.deepEqual(walkFrame([.3,.4],[.2,.4],145),{frame:5,flip:true});
+  assert.deepEqual(walkFrame([.3,.4],[.3,.3],290),{frame:10,flip:false});
+  assert.deepEqual(walkFrame([.3,.4],[.3,.5],435),{frame:15,flip:false});
 });

@@ -1,6 +1,6 @@
 {
   "name": "lankou-workbench",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Lankou Workbench cross-platform desktop preview",
   "license": "MIT",
   "author": "Lankou Studio",
@@ -28,7 +28,12 @@
       "style.css",
       "index.html",
       "server.mjs",
+      "office-motion.mjs",
+      "native-projects.mjs",
+      "mobile-bridge.mjs",
+      "bridge-runtime.mjs",
       "assets/**",
+      "macos/Brand/OfficeSprite-Reserve*.png",
       "package.json",
       "LICENSE"
     ],

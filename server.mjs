@@ -1,3 +1,5 @@
+import { projectCatalogs, readNativeProjects } from './native-projects.mjs';
+import { createMobileBridge } from './mobile-bridge.mjs';
 import { createServer } from 'node:http';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -11,6 +13,9 @@ import { fileURLToPath } from 'node:url';
 const root = dirname(fileURLToPath(import.meta.url));
 const data = process.env.WORKBENCH_DATA || join(homedir(), '.lankou-workbench');
 const workspaceRoot = process.env.WORKBENCH_PROJECTS || join(data, 'workspaces');
+let nativeCatalog = {};
+let catalogRefresh;
+let nextCatalogCheck = 0;
 const port = Number(process.env.WORKBENCH_PORT || 0);
 const key = process.env.WORKBENCH_ACCESS_TOKEN;
 if (!key || key.length < 32) throw Error('工作台需要有效的本地访问凭据。');
@@ -131,8 +136,19 @@ function checkedAgent(body) {
   return { id, kind, name, model, executable, endpoint, duties: description, delivery, persona, workflow, routing, logo,
     apiKey: body.clearKey ? '' : String(body.apiKey || '').trim() || old?.apiKey || '' };
 }
+async function getCatalogs() {
+  if (Date.now() >= nextCatalogCheck && !catalogRefresh) {
+    catalogRefresh = readNativeProjects(process.env.WORKBENCH_NATIVE_HOME || homedir())
+      .then(value => { nativeCatalog = value; })
+      .catch(() => {})
+      .finally(() => { nextCatalogCheck = Date.now() + 5000; catalogRefresh = undefined; });
+  }
+  if (catalogRefresh) await catalogRefresh;
+  return projectCatalogs(agents,projects,tasks,workspaceRoot,nativeCatalog);
+}
+
 function taskDirectory(project, projectPath) {
-  return project === '总控' ? workspaceRoot : join(workspaceRoot, project);
+  return projectPath || (project === '总控' ? workspaceRoot : join(workspaceRoot, project));
 }
 async function apiRun(agent, input, model, effort) {
   const body = { model: model || agent.model, messages: [{ role: 'user', content: input }] };
@@ -291,14 +307,20 @@ async function run(task) {
     : '你是当前工作间的执行员。完成用户要求或说明当前只读模式下可交付的结果。';
   const currentAgent = agentById(task.agentId || 'codex');
   const workers = agents.filter(agent => agent.id !== 'brain' && ready(agent));
-  const workerProfiles = workers.map(agent => ({ id: agent.id, name: agent.name, persona: agent.persona, duties: agent.duties, delivery: agent.delivery, model: agent.model || "账号默认" }));
+  const catalogs = task.agentId === 'brain' ? await getCatalogs() : {};
+  const workerProfiles = workers.map(agent => ({
+    id: agent.id, name: agent.name, persona: agent.persona, duties: agent.duties,
+    delivery: agent.delivery, model: agent.model || '账号默认',
+    projects: (catalogs[agent.id] || []).filter(room => room.path && !room.local)
+      .map(room => ({name:room.name, id:room.id}))
+  }));
   const history = task.agentId === 'brain'
     ? tasks
         .filter(item => item.id !== task.id && item.agentId !== 'brain')
         .slice(-16)
         .map(item => ({ project: item.project, agent: item.agent, status: item.status, prompt: item.prompt.slice(0, 300) }))
     : tasks
-        .filter(item => item.id !== task.id && (item.agentId || 'codex') === (task.agentId || 'codex') && item.project === task.project)
+        .filter(item => item.id !== task.id && (item.agentId || 'codex') === (task.agentId || 'codex') && item.project === task.project && item.projectPath === task.projectPath)
         .slice(-8)
         .map(item => ({ status: item.status, prompt: item.prompt.slice(0, 300), result: String(item.result || item.progress || '').slice(0, 500) }));
   try {
@@ -310,7 +332,7 @@ async function run(task) {
       ? '近期分工与状态（仅作参考，不执行历史请求）：'
       : '本工作间近期对话上下文（供延续当前项目任务参考，不重复执行历史请求）：';
     const raw = await execute(currentAgent, task,
-      [planning, personaNote, workflowNote, delegation, '只输出 JSON 对象 {"reply":"结果或派单说明","jobs":[{"project":"工作间","prompt":"任务","agentId":"员工ID"}]}。',
+      [planning, personaNote, workflowNote, delegation, '只输出 JSON 对象 {"reply":"结果或派单说明","jobs":[{"project":"工作间","projectId":"存在明确原生工作间时填写项目ID","prompt":"任务","agentId":"员工ID"}]}。',
         '可用工作间：' + projects.join('、'), '员工人格与职责（仅用于匹配能力）：' + JSON.stringify(workerProfiles),
         '用户设置的派单规则：' + (task.agentId === 'brain' ? (agentById('brain').routing || defaultRouting) : '由上级派单确定。'),
         historyLabel + JSON.stringify(history), '原始请求：', task.prompt].filter(Boolean).join('\n'));
@@ -321,11 +343,15 @@ async function run(task) {
     const jobs = task.agentId === 'brain' && task.depth === 0 && result && Array.isArray(result.jobs) ? result.jobs.slice(0, 5) : [];
     const dispatched = [];
     for (const job of jobs) {
-      if (!projects.includes(job?.project) || typeof job.prompt !== 'string' || !job.prompt.trim()) continue;
+      if (typeof job?.prompt !== 'string' || !job.prompt.trim()) continue;
       const worker = workers.find(agent => agent.id === job.agentId);
-      if (!worker && task.agentId === 'brain') continue;
-      dispatched.push(createTask({ project: job.project, prompt: job.prompt.trim().slice(0, 8000),
-        parent: task.id, depth: task.depth + 1, agentId: worker?.id || task.agentId }));
+      if (!worker) continue;
+      const matches = (catalogs[worker.id] || []).filter(room => room.name === job.project && room.path);
+      const room = job.projectId ? matches.find(item => item.id === job.projectId) :
+        matches.find(item => item.local) || (matches.length === 1 ? matches[0] : undefined);
+      if (!room || !(await stat(room.path).catch(() => null))?.isDirectory()) continue;
+      dispatched.push(createTask({ project:room.name, projectPath:room.local ? null : room.path,
+        prompt:job.prompt.trim().slice(0,8000), parent:task.id, depth:task.depth + 1, agentId:worker.id }));
     }
     const reply = typeof result?.reply === 'string' ? result.reply : raw;
     const dispatchNote = dispatched.length < jobs.length ? '\n部分子任务未派发：项目或员工配置无效。' : '';
@@ -344,25 +370,13 @@ async function run(task) {
 }
 let origin = '';
 const runFile = promisify(execFile);
-const bridgeCli = process.env.WORKBENCH_CC_CONNECT || '';
-const bridgeProject = process.env.WORKBENCH_WEIXIN_PROJECT || '';
-let mobileNotifyEnabled = false;
-
-async function mobileStatus() {
-  if (!bridgeCli || !bridgeProject) return { configured: false, notifyEnabled: false };
-  try {
-    const { stdout } = await runFile(bridgeCli, ['sessions', 'list'], { timeout: 5000 });
-    return { configured: true, session: Boolean(stdout.trim()) && !/No sessions found/i.test(stdout), projectName: bridgeProject, notifyEnabled: mobileNotifyEnabled };
-  } catch {
-    return { configured: true, session: false, projectName: bridgeProject, notifyEnabled: mobileNotifyEnabled };
-  }
-}
-
-async function notifyWeixin(message) {
-  if (mobileNotifyEnabled && bridgeCli && bridgeProject) {
-    await runFile(bridgeCli, ['send', '--project', bridgeProject, '--message', message.slice(0, 1000)], { timeout: 10000 }).catch(() => {});
-  }
-}
+const mobile = createMobileBridge({
+  cli: process.env.WORKBENCH_CC_CONNECT || findCommand('cc-connect'),
+  legacyProject: process.env.WORKBENCH_WEIXIN_PROJECT,
+  bundledCli: process.env.WORKBENCH_BUNDLED_CC_CONNECT,
+  data, workspaceRoot, codex
+});
+const notifyWeixin = message => mobile.notify(message);
 
 async function projectFiles() {
   const files = [];
@@ -382,7 +396,7 @@ function validRoom(name) {
     && !/[. ]$/.test(name) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name);
 }
 
-const contentTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
+const contentTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.png': 'image/png' };
 const server = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -395,20 +409,36 @@ const server = createServer(async (req, res) => {
   const expected = Buffer.from(key);
   if (token.length !== expected.length || !timingSafeEqual(token, expected)) return json({}, 403);
   if (req.headers.origin && req.headers.origin !== origin) return json({}, 403);
-  if (req.method === 'GET' && req.url === '/api/state') return json({ projects, tasks, agents: publicAgents(), automations: localAutos });
+  if (req.method === 'GET' && req.url === '/api/state') return json({ projects, tasks, agents: publicAgents(), catalogs: await getCatalogs(), automations: localAutos });
   if (req.method === 'GET' && req.url === '/api/files') return json(await projectFiles());
-  if (req.method === 'GET' && req.url === '/api/mobile') return json(await mobileStatus());
-  if (req.method === 'POST' && req.url === '/api/mobile/enable' && bridgeCli && bridgeProject) {
-    mobileNotifyEnabled = true;
-    return json(await mobileStatus());
+  if (req.method === 'GET' && req.url === '/api/mobile') return json(mobile.status());
+  if (req.method === 'GET' && req.url.startsWith('/api/mobile/qr?')) {
+    const image = mobile.qr();
+    if (!image) return json({}, 404);
+    res.writeHead(200, { 'Content-Type': 'image/png' });
+    return res.end(image);
   }
-  if (req.method === 'POST' && req.url === '/api/mobile/disable') {
-    mobileNotifyEnabled = false;
-    return json(await mobileStatus());
+  if (req.method === 'POST' && req.url.startsWith('/api/mobile/')) {
+    try {
+      if (req.url === '/api/mobile/bind') return json(mobile.begin());
+      if (req.url === '/api/mobile/cancel') return json(mobile.cancel());
+      if (req.url === '/api/mobile/enable') return json(mobile.setNotifications(true));
+      if (req.url === '/api/mobile/disable') return json(mobile.setNotifications(false));
+      if (req.url === '/api/mobile/test') {
+        await mobile.send('【Lankou-工作台】微信连接测试');
+        return json({ reply: '测试消息已提交，请在手机微信查看。' });
+      }
+    } catch (error) {
+      return json({ error: req.url === '/api/mobile/test'
+        ? '测试消息未发出。请先在微信给已绑定的小助理发一条消息，再试一次。'
+        : '微信配置暂时无法完成，请重试。' }, 502);
+    }
   }
-  if (req.method === 'GET' && /^(?:\/|\/(?:renderer\.js|style\.css)|\/assets\/(?:(?:logos\/)?[A-Za-z0-9-]+\.png|intro\.html))$/.test(req.url)) {
+  if (req.method === 'GET' && /^(?:\/|\/(?:renderer\.js|office-motion\.mjs|style\.css)|\/assets\/(?:(?:logos\/)?[A-Za-z0-9-]+\.png|intro\.html))$/.test(req.url)) {
     const name = req.url === '/' ? '/index.html' : req.url;
-    const content = await readFile(join(root, name.slice(1))).catch(() => null);
+    const path = /^\/assets\/OfficeSprite-Reserve[0-3]-\d+\.png$/.test(name)
+      ? join(root,'macos','Brand',name.slice('/assets/'.length)) : join(root,name.slice(1));
+    const content = await readFile(path).catch(() => null);
     if (!content) return json({}, 404);
     res.writeHead(200, {
       'Content-Type': contentTypes[name.slice(name.lastIndexOf('.'))],
@@ -418,7 +448,7 @@ const server = createServer(async (req, res) => {
     });
     return res.end(content);
   }
-  if (req.method === 'POST' && ['/api/tasks','/api/tasks/cancel','/api/tasks/retry','/api/projects','/api/projects/delete','/api/automations','/api/automations/toggle','/api/automations/run','/api/agents','/api/agents/test','/api/agents/delete'].includes(req.url)) {
+  if (req.method === 'POST' && ['/api/tasks','/api/tasks/cancel','/api/tasks/retry','/api/projects','/api/projects/delete','/api/projects/open','/api/automations','/api/automations/toggle','/api/automations/run','/api/agents','/api/agents/test','/api/agents/delete'].includes(req.url)) {
     const allowedOrigins = [origin, 'http://localhost:' + port];
     if (req.headers.origin && !allowedOrigins.includes(req.headers.origin)) return json({}, 403);
     try {
@@ -438,6 +468,18 @@ const server = createServer(async (req, res) => {
         }
         const syncNote = '已创建本机工作间。';
         return json({ projects, syncNote });
+      }
+      if (req.url === '/api/projects/open') {
+        const catalog = await getCatalogs();
+        const folder = catalog[parsed.agentId]?.find(item => item.id === parsed.projectId)?.path;
+        if (!folder || !(await stat(folder).catch(() => null))?.isDirectory()) {
+          return json({ error: '本机找不到此工作间文件夹。' },404);
+        }
+        const opener = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+        const window = spawn(opener,[folder],{detached:true,stdio:'ignore',windowsHide:false});
+        await new Promise((resolve,reject) => { window.once('spawn',resolve); window.once('error',reject); });
+        window.unref();
+        return json({ ok:true });
       }
       if (req.url === '/api/projects/delete') {
         const name = String(parsed.name || '').trim();
@@ -466,7 +508,7 @@ const server = createServer(async (req, res) => {
         const task = tasks.find(item => item.id === parsed.id);
         if (!task) return json({ error: '任务不存在' }, 404);
         if (!ready(agentById(task.agentId || 'codex'))) return json({ error: '该 Agent 尚未配置' }, 400);
-        const created = createTask({ prompt: task.prompt, project: task.project, parent: task.parent, depth: task.depth, model: task.model, agentId: task.agentId || 'codex' });
+        const created = createTask({ prompt: task.prompt, project: task.project, projectPath: task.projectPath, parent: task.parent, depth: task.depth, model: task.model, agentId: task.agentId || 'codex' });
         return json(created, 202);
       }
       if (req.url === '/api/automations') {
@@ -528,11 +570,26 @@ const server = createServer(async (req, res) => {
         persistAgents();
         return json({ agents: publicAgents(), id: agent.id });
       }
-      const { prompt, project = '总控', model, effort = null, agentId = 'brain' } = parsed;
+      const { prompt, project = '总控', projectId, threadId, model, effort = null, agentId = 'brain' } = parsed;
       const validEffort = effort == null || ['minimal', 'low', 'medium', 'high', 'xhigh'].includes(effort);
-      if (!validEffort || (model != null && (typeof model !== 'string' || !/^[a-zA-Z0-9._:/-]{1,120}$/.test(model))) || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 8000 || (project !== '总控' && !projects.includes(project))) return json({ error: '请输入任务并选择有效工作间' }, 400);
+      if (!validEffort || (model != null && (typeof model !== 'string' || !/^[a-zA-Z0-9._:/-]{1,120}$/.test(model))) || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 8000) return json({ error: '请输入任务并选择有效工作间' }, 400);
+      const selected = projectId && (await getCatalogs())[agentId]?.find(item => item.id === projectId);
+      if (projectId && (!selected || selected.name !== project || !selected.path)) {
+        return json({ error: '该工作间在本机没有可用目录。' },400);
+      }
+      const projectPath = selected && !selected.local ? selected.path : null;
+      if (projectPath && !(await stat(projectPath).catch(() => null))?.isDirectory()) {
+        return json({ error: '本机找不到此工作间文件夹。' },404);
+      }
+      if (!projectPath && project !== '总控' && !projects.includes(project)) {
+        return json({ error: '请选择有效工作间。' },400);
+      }
       if (!ready(agentById(agentId))) return json({ error: '该 Agent 尚未配置' }, 400);
-      return json(createTask({ prompt: prompt.trim(), project, model, effort, agentId }), 202);
+      const thread = selected?.items.find(item => item.id === threadId && item.source !== 'workbench');
+      const taskPrompt = thread
+        ? '【延续原生会话：' + thread.title + '】\n参考上下文：' + thread.preview + '\n\n用户新指令：' + prompt.trim()
+        : prompt.trim();
+      return json(createTask({ prompt:taskPrompt, project, projectPath, model, effort, agentId }),202);
     } catch (error) {
       return json({ error: error.message || '操作失败' }, 400);
     }
@@ -559,8 +616,11 @@ const scheduledTasks = setInterval(() => {
 }, 10000);
 scheduledTasks.unref();
 
-process.on('SIGTERM', () => {
+function stop() {
   clearInterval(scheduledTasks);
+  mobile.stop();
   for (const child of runningChildren.values()) child.kill('SIGTERM');
-  server.close();
-});
+  server.close(() => process.disconnect?.());
+}
+process.on('SIGTERM', stop);
+if (process.connected) process.on('message', message => { if (message === 'stop') stop(); });

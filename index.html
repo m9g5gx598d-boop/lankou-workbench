@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Lankou-工作台</title><link rel="stylesheet" href="style.css"><script src="renderer.js" defer></script>
+<title>Lankou-工作台</title><link rel="stylesheet" href="style.css"><script src="renderer.js" type="module"></script>
 </head>
 <body>
 <div class="intro" id="intro">
@@ -16,6 +16,7 @@
     <button id="replay-intro" type="button" aria-label="开场动画" title="开场动画">✦</button>
     <button id="settings" type="button" aria-label="设置" title="设置">⚙</button>
     <button id="open-files" type="button" aria-label="产出文件" title="产出文件">▤</button>
+    <button id="toggle-right" type="button" aria-label="右侧边栏" title="右侧边栏">◧</button>
   </div>
 </header>
 <aside class="sidebar">
@@ -29,7 +30,7 @@
     <button data-page="mobile"><i>▯</i>小助理</button>
   </nav>
   <section class="rooms"><h2>Agent 团队</h2><div id="agents-nav"></div><button id="quick-add-agent"><i>＋</i>添加 Agent</button></section>
-  <section class="rooms"><h2>项目与任务</h2><div id="projects"></div><button id="add-project"><i>＋</i>新建工作间</button></section>
+  <section class="rooms" id="project-section" hidden><h2 id="projects-heading"></h2><div id="projects"></div><button id="add-project"><i>＋</i>新建工作间</button></section>
 </aside>
 <main>
 <header class="top"><div><h1 id="page-title">大脑 · 总控</h1><p id="page-subtitle">连接中</p></div><button id="context-settings" type="button">人格与业务流程</button></header>

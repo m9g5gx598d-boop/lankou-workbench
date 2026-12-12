@@ -1,4 +1,4 @@
-'use strict';
+import { atSeat, brainChair, collectFromDesk, costumes, desks, employeeRoute, leisureRoute, reserveCostumes, routeSteps, walkFrame } from './office-motion.mjs';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#page');
@@ -11,7 +11,7 @@ const titles = {
   schedule: ['定时任务', '工作台运行期间，按本机时间执行每日任务'],
   files: ['产出文件', '查看各工作间目录中的文件'],
   skills: ['技能中心', '在 GitHub 查找技能和使用说明'],
-  mobile: ['微信小助理', '通过已绑定的 cc-connect 项目接收任务提醒']
+  mobile: ['小助理', '绑定个人微信，在手机接收任务提醒']
 };
 const animals = Object.entries({ rat:'鼠',ox:'牛',tiger:'虎',rabbit:'兔',dragon:'龙',snake:'蛇',horse:'马',goat:'羊',monkey:'猴',rooster:'鸡',dog:'狗',pig:'猪' });
 const states = new Set(['已完成','失败','已中断']);
@@ -26,9 +26,14 @@ const providers = {
   deepseek: { label:'DeepSeek', endpoint:'https://api.deepseek.com/v1/chat/completions' },
   qwen: { label:'通义千问', endpoint:'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions' }
 };
-let data = { agents: [], tasks: [], projects: [], automations: [] };
+let data = { agents: [], tasks: [], projects: [], catalogs: {}, automations: [] };
 let page = 'chat';
 let project = '总控';
+let projectId = '';
+let selectedThread = '';
+const collapsedProjects = new Set();
+let projectsCollapsed = false;
+let contextMenu;
 let previousStates;
 let previousView;
 let agentId = 'brain';
@@ -94,11 +99,77 @@ async function api(path, body) {
   if (!response.ok) throw Error(result.error || '工作台请求失败。');
   return result;
 }
+function closeContextMenu(restoreFocus = false) {
+  const menu = contextMenu;
+  contextMenu = undefined;
+  if (!menu) return;
+  if (restoreFocus && menu.anchor.isConnected) menu.anchor.focus();
+  menu.remove();
+}
+
+function withContextMenu(anchor, options) {
+  anchor.oncontextmenu = event => {
+    event.preventDefault();
+    closeContextMenu();
+    const menu = element('div',null,'context-menu');
+    menu.anchor = anchor;
+    menu.setAttribute('role','menu');
+    for (const [label,action,destructive] of options()) {
+      const item = button(label, () => { closeContextMenu(true); return action(); }, destructive ? 'destructive' : '');
+      item.setAttribute('role','menuitem');
+      menu.append(item);
+    }
+    document.body.append(menu);
+    const rect = anchor.getBoundingClientRect();
+    menu.style.left = Math.max(4,Math.min(event.clientX || rect.left,innerWidth-menu.offsetWidth-4)) + 'px';
+    menu.style.top = Math.max(4,Math.min(event.clientY || rect.bottom,innerHeight-menu.offsetHeight-4)) + 'px';
+    contextMenu = menu;
+    menu.firstElementChild?.focus();
+  };
+}
+document.addEventListener('pointerdown',event => {
+  if (contextMenu && !contextMenu.contains(event.target)) closeContextMenu();
+});
+document.addEventListener('keydown',event => {
+  if (!contextMenu) return;
+  if (event.key === 'Escape') { event.preventDefault(); closeContextMenu(true); }
+  else if (['ArrowDown','ArrowUp'].includes(event.key)) {
+    event.preventDefault();
+    const items = [...contextMenu.children];
+    const after = (items.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[after].focus();
+  }
+});
+
+function deleteAgent(agent) {
+  modal('删除 ' + agent.name, element('p','该员工将从团队移除，历史任务继续保留。'),
+    button('确认删除',async () => {
+      await api('/api/agents/delete',{id:agent.id});
+      dialog.close();
+      if (agentId === agent.id) navigate('chat');
+      await refresh();
+    }));
+}
+
+function deleteProject(room) {
+  modal('删除工作间',element('p','从工作台移除「' + room.name + '」，文件夹和历史任务继续保留。'),
+    button('确认删除',async () => {
+      await api('/api/projects/delete',{name:room.name});
+      dialog.close();
+      if (projectId === room.id) navigate('chat','总控',agentId);
+      await refresh();
+    }));
+}
+
+function currentProject() {
+  return data.catalogs?.[agentId]?.find(room => room.id === projectId);
+}
+
 function refreshNavigation() {
   for (const item of document.querySelectorAll('[data-page]')) {
     item.classList.toggle('active', item.dataset.page === page && (page !== 'chat' || project === '总控'));
   }
-  const names = data.projects;
+  const rooms = data.catalogs?.[agentId] || [];
   const ordered = data.agents.slice().sort((a,b) => a.id === 'brain' ? -1 : b.id === 'brain' ? 1 : 0);
   const agentSignature = JSON.stringify([ordered,agentId,page]);
   if ($('#agents-nav').dataset.signature !== agentSignature) {
@@ -113,16 +184,74 @@ function refreshNavigation() {
       icon.className = 'agent-logo';
       const name = element('span',agent.id === 'brain' ? '大脑 · 总控' : agent.name,'agent-name');
       item.append(icon,name,element('span',null,'agent-dot'+(agent.ready ? ' ready' : '')));
-      item.oncontextmenu = event => { event.preventDefault(); editor(agent); };
+      withContextMenu(item,() => [
+        ['设置…',() => editor(agent)],
+        ...(agent.id === 'brain' ? [] : [['删除…',() => deleteAgent(agent),true]])
+      ]);
       return item;
     }));
   }
-  const signature = JSON.stringify([names, page, project]);
+  const section = $('#project-section');
+  section.hidden = agentId === 'brain';
+  if (section.hidden) return;
+  const signature = JSON.stringify([agentId,rooms,page,projectId,selectedThread,projectsCollapsed,[...collapsedProjects]]);
   if ($('#projects').dataset.signature === signature) return;
   $('#projects').dataset.signature = signature;
-  $('#projects').replaceChildren(...names.map(name =>
-    button('▱  ' + name, () => navigate('chat', name, agentId), name === project && page === 'chat' ? 'active' : '')
-  ));
+  const heading = $('#projects-heading');
+  const label = data.agents.find(agent => agent.id === agentId)?.name || 'Agent';
+  const toggle = button((projectsCollapsed ? '› ' : '⌄ ') + label + ' · 项目与任务',()=>{
+    projectsCollapsed = !projectsCollapsed;
+    refreshNavigation();
+  });
+  toggle.setAttribute('aria-expanded',String(!projectsCollapsed));
+  heading.replaceChildren(toggle);
+  const keys = rooms.filter(room => room.items.length).map(room => agentId + ':' + room.id);
+  const allClosed = keys.length > 0 && keys.every(key => collapsedProjects.has(key));
+  if (keys.length) {
+    const toggleAll = button(allClosed ? '⊞' : '⊟',()=>{
+      for (const key of keys) allClosed ? collapsedProjects.delete(key) : collapsedProjects.add(key);
+      refreshNavigation();
+    },'collapse-all');
+    toggleAll.setAttribute('aria-label',allClosed ? '全部展开' : '全部折叠');
+    heading.append(toggleAll);
+  }
+  const list = $('#projects');
+  list.hidden = $('#add-project').hidden = projectsCollapsed;
+  list.replaceChildren();
+  if (projectsCollapsed) return;
+  for (const room of rooms) {
+    const key = agentId + ':' + room.id;
+    const isClosed = collapsedProjects.has(key);
+    const toggleRoom = () => {
+      isClosed ? collapsedProjects.delete(key) : collapsedProjects.add(key);
+      refreshNavigation();
+    };
+    const row = element('div',null,'project-row');
+    const disclosure = room.items.length ? button(isClosed ? '›' : '⌄',toggleRoom,'project-disclosure')
+      : element('span',null,'project-disclosure');
+    if (room.items.length) disclosure.setAttribute('aria-label',isClosed ? '展开任务列表' : '折叠任务列表');
+    const folder = button('',() => navigate('chat',room.name,agentId,room.id),
+      page === 'chat' && room.id === projectId && !selectedThread ? 'active' : '');
+    folder.append(element('i','▱'),element('span',room.name,'project-name'));
+    if (room.items.length) folder.append(element('small',room.items.length,'project-count'));
+    row.append(disclosure,folder);
+    withContextMenu(row,() => [
+      ...(room.items.length ? [[isClosed ? '展开任务列表' : '折叠任务列表',toggleRoom]] : []),
+      ['打开本地文件夹',() => api('/api/projects/open',{agentId,projectId:room.id})],
+      ...(room.local ? [['删除工作间',() => deleteProject(room),true]] : [])
+    ]);
+    list.append(row);
+    if (isClosed) continue;
+    for (const thread of room.items) {
+      const item = button('',() => navigate('chat',room.name,agentId,room.id,thread.id),
+        'project-thread' + (selectedThread === thread.id ? ' active' : ''));
+      item.append(element('i','●','thread-dot ' + (thread.source === 'workbench' ? 'workbench-thread' : '')),
+        element('span',thread.title,'project-name'));
+      if (thread.status === '运行中') item.classList.add('running-thread');
+      item.title = thread.title;
+      list.append(item);
+    }
+  }
 }
 function focusTask(task) {
   const parts = [
@@ -146,29 +275,35 @@ function renderChat() {
     }
   }
   const form = element('form');
-  const picker = field(form, '发送给', select(data.agents.map(a => [a.id, a.name + (a.ready ? '' : '（待配置）')]), agentId));
-  picker.onchange = () => { agentId = picker.value; };
-  const prompt = field(form, '任务指令', multiline());
+  const agent = data.agents.find(item => item.id === agentId);
+  const room = currentProject();
+  const header = element('div',null,'row task-status composer-head');
+  header.append(element('strong', agentId === 'brain' ? '发送给大脑' : '发送给 ' + (agent?.name || 'Agent')));
+  const model = input('model','');
+  model.placeholder = agent?.model || '账号默认';
+  const effort = select([['','中等'],['minimal','最低'],['low','低'],['medium','中等'],['high','高'],['xhigh','最高']],'');
+  const settings = element('details',null,'composer-model');
+  settings.append(element('summary','ϟ  ' + (agent?.model || '账号默认') + '　中等'),element('label','本次使用的模型 ID'),model,element('label','推理强度'),effort);
+  header.append(settings);
+  form.append(header);
+  const prompt = multiline();
   prompt.required = true;
-  prompt.placeholder = '告诉大脑你要完成什么…';
-  const controls = element('div', null, 'row');
-  const send = element('button','发送','primary');
+  prompt.setAttribute('aria-label','任务指令');
+  prompt.placeholder = agentId === 'brain' ? '告诉大脑你要完成什么…' : '给当前 Agent 发一条指令…';
+  const controls = element('div', null, 'row composer-entry');
+  const send = element('button','↑ 发送','primary');
   send.type = 'submit';
-  controls.append(send);
-  if (project !== '总控') controls.append(button('移出工作台', () => modal('移出工作间', element('p','此操作会从导航移除项目，文件夹和历史任务仍会保留。'), button('移出工作间', async () => {
-    await api('/api/projects/delete', {name:project});
-    dialog.close();
-    await refresh();
-    navigate('chat');
-  }))));
+  send.disabled = Boolean(room && !room.path);
+  controls.append(prompt,send);
   form.append(controls);
   form.onsubmit = async event => {
     event.preventDefault();
     if (!prompt.value.trim()) return;
     send.disabled = true;
     try {
-      await api('/api/tasks', { prompt:prompt.value, project, agentId:picker.value });
+      const task = await api('/api/tasks', { prompt:prompt.value, project, projectId:projectId || undefined, threadId:selectedThread || undefined, agentId, model:model.value.trim() || undefined, effort:effort.value || undefined });
       prompt.value = '';
+      if (selectedThread) selectedThread = task.id;
       notice('任务已提交');
       await refresh();
     } catch (error) { notice(error.message); }
@@ -187,9 +322,18 @@ function renderChat() {
 function renderTasks() {
   const list = $('.tasks');
   if (!list) return;
+  const room = currentProject();
+  const thread = room?.items.find(item => item.id === selectedThread);
+  if (thread && thread.source !== 'workbench') {
+    list.replaceChildren(element('div',thread.title,'prompt'),element('p',thread.preview || '暂无对话预览。','answer'),
+      element('span','原生会话','tag'));
+    return;
+  }
   const visible = new Set();
   const filtered = data.tasks.filter(task => {
-    if (project !== '总控' && task.project !== project) return false;
+    if (selectedThread && task.id !== selectedThread && !visible.has(task.parent)) return false;
+    if (project !== '总控' && (task.project !== project || (room &&
+        (room.local ? Boolean(task.projectPath) : task.projectPath !== room.path)))) return false;
     if (task.agentId !== agentId && !(agentId === 'brain' && visible.has(task.parent))) return false;
     visible.add(task.id);
     return true;
@@ -208,42 +352,275 @@ function renderTasks() {
   if (atBottom) list.scrollTop = list.scrollHeight;
 
 }
-function renderOffice() {
-  const scene = element('div', null, 'office');
-  const map = element('img');
-  Object.assign(map,{ src:'assets/PixelOffice.png', alt:'带有办公室、工位、会议室和休息区的像素场景', className:'map'});
-  scene.append(map);
-  const coords = [[27,19],[61,18],[72,18],[84,18],[61,32],[72,32],[84,32]];
-  const styles = ['Cast0','Cast1','Cast2','Cast3'];
-  for (const [index, worker] of data.agents.slice(0,coords.length).entries()) {
-    const task = data.tasks.slice().reverse().find(item => item.agentId === worker.id);
-    const busy = task && ['运行中','排队中'].includes(task.status);
-    const actor = button('', () => task ? focusTask(task) : modal(worker.name, element('p', '暂无任务。')), 'actor' + (busy ? ' busy' : ''));
-    if (!busy && index > 0) {
-      actor.classList.add('roamer');
-      actor.style.animationDelay = '-' + (index * 7) + 's';
-      actor.style.setProperty('--station-x',coords[index][0] + '%');
-      actor.style.setProperty('--station-y',coords[index][1] + '%');
+const officePeople = new Map();
+const officeFrames = new Map();
+let officeScene;
+let officeAnimation;
+let passage;
+let officePanel;
+let officeRecent;
+let officePanelOpen = false;
+let officeSelectedAgent = '';
+let officeSelectedTask = '';
+
+function spriteSource(costume, frame) {
+  return 'assets/OfficeSprite-' + costume + '-' + frame + '.png';
+}
+
+function showPose(person, frame, flip = false) {
+  const source = spriteSource(person.costume, frame);
+  if (person.source !== source && officeFrames.get(source)?.complete) {
+    person.pic.src = source;
+    person.source = source;
+  }
+  person.pic.style.scale = flip ? '-1 1' : '1 1';
+}
+
+function positionActor(person, [x, y]) {
+  person.actor.style.left = x * 100 + '%';
+  person.actor.style.top = y * 100 + '%';
+  person.actor.style.zIndex = String(Math.round(y * 1000));
+}
+
+function animateOffice(now) {
+  officeAnimation = undefined;
+  if (page !== 'office' || !officeScene?.isConnected) return;
+  for (const person of officePeople.values()) {
+    if (person.steps && person.stepStart == null) person.stepStart = now;
+    if (person.steps) {
+      let step = person.steps[person.stepIndex];
+      let elapsed = now - person.stepStart;
+      const hold = item => item.to[2]?.activity && person.task ? 0 : item.hold;
+      while (step && elapsed >= step.duration + hold(step)) {
+        person.stepStart += step.duration + hold(step);
+        step = person.steps[++person.stepIndex];
+        elapsed = now - person.stepStart;
+      }
+      if (step) {
+        const fraction = Math.min(1, elapsed / step.duration);
+        const [x, y] = step.from;
+        positionActor(person, [x + (step.to[0] - x) * fraction, y + (step.to[1] - y) * fraction]);
+        const pose = walkFrame(step.from, step.to, elapsed);
+        const action = elapsed >= step.duration ? step.to[2] : undefined;
+        const phase = action?.period ? Math.floor((elapsed - step.duration) / action.period) % 2 : 0;
+        person.actor.classList.remove('office-brain');
+        showPose(person, action ? (action.frame || 5) + phase : pose.frame, action ? false : pose.flip);
+        person.actor.dataset.pose = action === 'collect' ? 'collecting' : action?.activity || 'walking';
+        continue;
+      }
+      person.location = person.destination;
+      person.steps = undefined;
+      person.stepStart = undefined;
+      passage = undefined;
+      person.nextBreak = now + 6000 + Math.random() * 11000;
     }
-    actor.style.left = coords[index][0] + '%';
-    actor.style.top = coords[index][1] + '%';
-    actor.setAttribute('aria-label', worker.name + ' ' + (busy ? task.status : '空闲'));
-    const pic = element('img');
-    pic.src = 'assets/OfficeSprite-' + styles[index % styles.length] + '-0.png';
-    pic.alt = '';
-    actor.append(pic);
-    if (busy) actor.append(element('small','✉ ' + worker.name));
-    if (!busy && index > 0) {
-      for (let step = 1; step < 4; step++) {
-        const frame = element('img');
-        frame.className = 'walk-frame walk-' + step;
-        frame.alt = '';
-        frame.src = 'assets/OfficeSprite-' + styles[index % styles.length] + '-' + step + '.png';
-        actor.append(frame);
+    const anyTask = [...officePeople.values()].some(member => member.task);
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (person.index < 0) {
+      if (!passage && !anyTask && !reduceMotion && now >= person.nextBreak) {
+        const leisure = leisureRoute(person.index, person.lastBreak);
+        person.lastBreak = leisure.activity;
+        startOfficeRoute(person, leisure.path, 'desk');
+      }
+      positionActor(person, brainChair);
+      person.actor.classList.add('office-brain');
+      showPose(person, 2);
+      person.actor.dataset.pose = 'seated-desk';
+      continue;
+    }
+    const next = person.task ? 'desk' : person.location === 'desk' && now >= person.nextBreak ? 'lounge' : person.location;
+    const collect = person.task?.parent && person.task.id !== person.collected;
+    if ((next !== person.location || collect) && !passage) {
+      const path = collect && person.location === 'desk'
+        ? collectFromDesk(person.index)
+        : employeeRoute(person.index, next, Boolean(collect));
+      if (collect) person.collected = person.task.id;
+      if (reduceMotion) {
+        person.location = next;
+        person.nextBreak = now + 12000 + Math.random() * 18000;
+      } else {
+        startOfficeRoute(person,path,next);
+      }
+    } else if (!passage && !anyTask && !reduceMotion && person.location === 'lounge' && now >= person.nextBreak) {
+      const leisure = leisureRoute(person.index, person.lastBreak);
+      person.lastBreak = leisure.activity;
+      startOfficeRoute(person,leisure.path,'lounge');
+    }
+    positionActor(person, person.location === 'desk' ? desks[person.index] : atSeat(person.index));
+    showPose(person, person.location === 'desk' ? 2 : 3);
+    person.actor.dataset.pose = person.location === 'desk' ? 'seated-desk' : 'seated-lounge';
+  }
+  officeAnimation = requestAnimationFrame(animateOffice);
+}
+
+function startOfficeRoute(person,path,destination) {
+  passage = person.actor;
+  person.destination = destination;
+  person.steps = routeSteps(path);
+  person.stepIndex = 0;
+}
+
+function updateOfficePeople() {
+  const visible = data.agents.filter(agent => agent.id !== 'brain').slice(0, desks.length);
+  const boss = data.agents.find(agent => agent.id === 'brain');
+  const workers = boss ? [boss, ...visible] : visible;
+  for (const [id, person] of officePeople) {
+    if (workers.some(worker => worker.id === id)) continue;
+    if (passage === person.actor) passage = undefined;
+    person.actor.remove();
+    person.envelope.remove();
+    officePeople.delete(id);
+  }
+  for (const worker of workers) {
+    const index = worker.id === 'brain' ? -1 : visible.indexOf(worker);
+    let person = officePeople.get(worker.id);
+    if (person && person.index !== index) {
+      if (passage === person.actor) passage = undefined;
+      person.actor.remove();
+      person.envelope.remove();
+      officePeople.delete(worker.id);
+      person = undefined;
+    }
+    if (!person) {
+      const costume = costumes[worker.id] || (worker.kind === 'agy' ? 'Antigravity0' : reserveCostumes[index % reserveCostumes.length]);
+      const source = spriteSource(costume, index < 0 ? 2 : 3);
+      for (let frame = 2; frame < 32; frame++) {
+        const url = spriteSource(costume, frame);
+        if (officeFrames.has(url)) continue;
+        const preload = new Image();
+        preload.src = url;
+        officeFrames.set(url, preload);
+      }
+      const actor = button('', () => selectOfficeAgent(worker.id, person.task?.id), 'actor');
+      const envelope = button('✉', () => selectOfficeAgent(worker.id, person.task?.id), 'task-envelope');
+      const pic = element('img');
+      pic.alt = '';
+      pic.src = source;
+      Object.assign(actor.dataset, { agent: worker.id });
+      actor.append(pic);
+      officeScene.append(actor, envelope);
+      person = { actor, envelope, pic, costume, source, index, location: 'lounge',
+        nextBreak: performance.now() + (index < 0 ? 11000 : 6500 + index * 2200) + Math.random() * 4000 };
+      officePeople.set(worker.id, person);
+      if (index < 0) {
+        actor.classList.add('office-brain');
+        positionActor(person, brainChair);
+      } else {
+        const [x,y] = desks[index];
+        envelope.style.left = (x + .042) * 100 + '%';
+        envelope.style.top = (y - .04) * 100 + '%';
       }
     }
-    scene.append(actor);
+    person.task = data.tasks.findLast(item => item.agentId === worker.id && ['运行中','排队中'].includes(item.status));
+    person.actor.setAttribute('aria-label', worker.name + ' · ' + (person.task?.status || '空闲'));
+    person.envelope.setAttribute('aria-label', '查看 ' + worker.name + ' 的任务进度');
+    person.envelope.hidden = index < 0 || !person.task;
   }
+}
+
+function selectOfficeAgent(id, taskId) {
+  officeSelectedAgent = id;
+  officeSelectedTask = taskId || '';
+  officePanelOpen = true;
+  updateOfficePanel();
+}
+
+function updateOfficePanel() {
+  officePanel.hidden = !officePanelOpen;
+  if (!officePanelOpen) return;
+  const agent = data.agents.find(worker => worker.id === officeSelectedAgent);
+  const recent = data.tasks.filter(task => task.agentId === agent?.id).slice(-15).reverse();
+  const selected = recent.find(task => task.id === officeSelectedTask);
+  const previousScroll = officePanel.scrollTop;
+  const heading = element('div', null, 'row task-status');
+  heading.append(element('strong', agent?.name || '办公室动态'), button('收起', () => {
+    officePanelOpen = false;
+    updateOfficePanel();
+  }));
+  const members = select([['','选择员工'],...data.agents.map(worker => [worker.id, worker.name])], officeSelectedAgent);
+  members.setAttribute('aria-label','选择员工');
+  members.onchange = () => {
+    const active = officePeople.get(members.value)?.task;
+    selectOfficeAgent(members.value, active?.id);
+  };
+  officePanel.replaceChildren(heading,members);
+  if (selected) {
+    officePanel.append(element('p', selected.prompt), element('span', selected.status,'tag'),
+      element('p', selected.result || selected.progress,'answer'), button('查看完整记录', () => focusTask(selected)));
+  }
+  if (!recent.length) {
+    officePanel.append(element('p', agent ? '暂无任务记录' : '点击地图上的员工或信封查看任务','muted'));
+  }
+  for (const task of recent) {
+    if (task.id === selected?.id) continue;
+    const entry = button('', () => selectOfficeAgent(task.agentId,task.id), 'office-task-entry');
+    entry.append(element('small', task.project + ' · ' + task.status), element('span', task.prompt));
+    officePanel.append(entry);
+  }
+  officePanel.scrollTop = previousScroll;
+}
+
+function updateOfficeRecent() {
+  const recent = data.tasks.filter(task => task.agentId === 'brain').slice(-3);
+  const previousScroll = officeRecent.scrollTop;
+  officeRecent.replaceChildren(...recent.map(task => {
+    const entry = element('div', null, 'office-recent-entry');
+    entry.append(element('p',task.prompt,'prompt'),element('p',task.result || task.progress || task.status,'answer'));
+    return entry;
+  }));
+  if (!recent.length) officeRecent.append(element('p','暂无对话','muted'));
+  officeRecent.scrollTop = previousScroll || officeRecent.scrollHeight;
+}
+
+function officeConversation() {
+  const wrap = element('section', null, 'office-conversation');
+  const heading = element('div', null, 'row task-status');
+  heading.append(element('strong','大脑 · 最近对话'),button('打开对话中心',()=>navigate('chat')));
+  officeRecent = element('div',null,'office-recent');
+  const form = element('form');
+  const prompt = multiline();
+  prompt.placeholder = '向大脑下达指令…';
+  const send = element('button','发送','primary');
+  send.type = 'submit';
+  field(form,'发送给大脑',prompt);
+  form.append(send);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (!prompt.value.trim() || send.disabled) return;
+    send.disabled = true;
+    try {
+      await api('/api/tasks',{agentId:'brain',project:'总控',prompt:prompt.value});
+      prompt.value = '';
+      await refresh();
+    } catch (error) { notice(error.message); }
+    finally { send.disabled = false; }
+  };
+  prompt.onkeydown = event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  };
+  wrap.append(heading,officeRecent,form);
+  updateOfficeRecent();
+  return wrap;
+}
+
+function renderOffice() {
+  if (officeScene?.isConnected) {
+    updateOfficePeople();
+    updateOfficePanel();
+    updateOfficeRecent();
+    return;
+  }
+  officePeople.clear();
+  passage = undefined;
+  const scene = element('div', null, 'office');
+  officeScene = scene;
+  const map = element('img');
+  Object.assign(map,{ src:'assets/PixelOffice.png', alt:'像素办公室', className:'map'});
+  scene.append(map);
+  updateOfficePeople();
   if (petEnabled && animals.some(([id]) => id === pet)) {
     const pic = element('img');
     const idle = 'assets/ZodiacPet-' + pet + '-idle.png';
@@ -257,16 +634,23 @@ function renderOffice() {
     sidekick.append(pic);
     scene.append(sidekick);
   }
-  const header = element('div',null,'row task-status');
-  const legend = element('span','● 工作中　● 排队中','muted');
-  const activity = button('办公室动态',()=>modal('办公室动态',...data.tasks.slice(-8).reverse().map(item =>
-    card(element('h3',item.agent + ' · ' + item.status),element('p',item.prompt),button('查看任务',()=>focusTask(item)))
-  )));
-  header.append(legend, activity);
-  const mapCard=card(scene);
-  mapCard.classList.add('office-card');
-  view.replaceChildren(header,mapCard);
-  if (data.agents.length > coords.length) view.append(element('p','其余员工的进度可在对话中心查看。','muted'));
+  const header = element('div',null,'row office-header');
+  const legend = element('div',null,'row');
+  legend.append(element('span','● 工作中','office-working'),element('span','● 排队中','office-queued'),
+    button('办公室动态',()=>{
+      officePanelOpen = !officePanelOpen;
+      updateOfficePanel();
+    }));
+  header.append(element('h2','像素办公室'),legend);
+  const floor = element('div',null,'office-floor');
+  const mapCard = element('div',null,'office-card');
+  mapCard.append(scene);
+  officePanel = element('aside',null,'office-panel');
+  floor.append(mapCard,officePanel);
+  view.replaceChildren(header,floor,officeConversation());
+  updateOfficePanel();
+  if (officeAnimation === undefined) officeAnimation = requestAnimationFrame(animateOffice);
+  if (data.agents.length > desks.length + 1) view.append(element('p','其余员工的进度可在对话中心查看。','muted'));
 }
 function editor(existing) {
   const form = element('form');
@@ -325,9 +709,6 @@ function editor(existing) {
   };
   const actions = element('div',null,'row');
   actions.append(test,submit);
-  if (existing && existing.id !== 'brain') actions.append(button('移除 Agent', () => modal('移除 ' + existing.name, element('p','历史任务会保留。'), button('确认移除',async () => {
-    await api('/api/agents/delete',{id:existing.id}); dialog.close(); await refresh();
-  }))));
   form.append(reply,actions);
   modal(existing ? '编辑 ' + existing.name : '添加 Agent',form);
 }
@@ -394,20 +775,81 @@ function renderSkills() {
   };
   view.replaceChildren(form,card(element('p','可在 GitHub 打开技能说明。若要启用，请按所用 Agent 的技能安装方式配置。','muted')));
 }
+async function openWeixinBinding() {
+  const status = element('p','正在生成二维码…','muted');
+  status.setAttribute('role','status');
+  const qr = element('img',null,'weixin-qr');
+  qr.alt = '微信小助理绑定二维码';
+  qr.hidden = true;
+  const retry = button('重新生成',openWeixinBinding);
+  retry.hidden = true;
+  let timer;
+  modal('微信扫码绑定', status, qr, retry);
+  const stillOpen = () => dialog.open && status.isConnected;
+  const closed = () => {
+    clearTimeout(timer);
+    api('/api/mobile/cancel',{}).catch(() => {});
+    if (page === 'mobile') renderMobile().catch(error => notice(error.message));
+  };
+  dialog.addEventListener('close',closed,{once:true});
+
+  function fail(message) {
+    dialog.removeEventListener('close',closed);
+    if (!stillOpen()) return;
+    status.textContent = message;
+    qr.hidden = true;
+    retry.hidden = false;
+  }
+
+  async function update(state) {
+    if (!stillOpen()) return;
+    if (state.problem) return fail(state.problem);
+    if (state.linking) {
+      if (state.downloading) status.textContent = '正在下载并校验微信扫码组件…';
+      else if (!state.hasQr) status.textContent = '正在生成二维码…';
+      if (state.hasQr && qr.hidden) {
+        qr.src = '/api/mobile/qr?attempt=' + Date.now();
+        qr.hidden = false;
+        status.textContent = '用手机微信扫一扫，在手机上确认绑定。';
+      }
+      timer = setTimeout(async () => {
+        try { await update(await api('/api/mobile')); }
+        catch (error) { fail(error.message); }
+      }, 650);
+      return;
+    }
+    dialog.removeEventListener('close',closed);
+    qr.hidden = true;
+    status.textContent = state.bound
+      ? '微信已绑定。先给小助理发一条消息，再发送测试提醒。'
+      : '扫码尚未完成。';
+    retry.hidden = state.bound;
+    if (page === 'mobile') await renderMobile();
+  }
+
+  try { await update(await api('/api/mobile/bind',{})); }
+  catch (error) { fail(error.message); }
+}
+
 async function renderMobile() {
   const state = await api('/api/mobile');
   if (page !== 'mobile') return;
-  const guide = element('a','cc-connect 配置说明');
-  guide.href = 'https://github.com/chenhg5/cc-connect';
-  guide.target = '_blank';
-  guide.rel = 'noopener';
-  const status = state.configured ? (state.session ? '找到桥接会话' : '桥接会话未就绪') : '尚未配置桥接程序';
-  const contents = [element('h2',status),element('p',state.projectName || '可由使用者配置已绑定的 cc-connect 项目。','muted'),guide];
-  if (state.configured) contents.push(button(state.notifyEnabled ? '关闭微信提醒' : '启用微信提醒',async()=>{
-    await api('/api/mobile/' + (state.notifyEnabled ? 'disable' : 'enable'),{}); await renderMobile();
-  }));
+  const contents = [
+    element('h2',state.bound ? '已绑定微信' : '绑定个人微信'),
+    element('p',state.bound && !state.running && !state.codexInstalled
+      ? '微信已绑定。安装并登录 Codex CLI 后，重新打开工作台即可启动桥接。'
+      : '微信绑定后，可在手机接收任务提醒。','muted')
+  ];
+  if (!state.legacy) contents.push(button(state.bound ? '重新扫码绑定' : '配置微信',openWeixinBinding,'primary'));
+  if (state.bound) {
+    contents.push(button(state.notifyEnabled ? '关闭微信提醒' : '启用微信提醒',async()=>{
+      await api('/api/mobile/' + (state.notifyEnabled ? 'disable' : 'enable'),{}); await renderMobile();
+    }));
+    contents.push(button('发送测试提醒',async () => notice((await api('/api/mobile/test',{})).reply)));
+  }
   view.replaceChildren(card(...contents));
 }
+
 function renderSettings() {
   const form = element('div',null,'card');
   const theme = field(form,'主题',select([['dark','深色'],['light','浅色']],appearance));
@@ -421,7 +863,7 @@ function renderSettings() {
   enabled.onchange = () => {
     petEnabled = enabled.checked;
     localStorage.setItem('petEnabled',String(petEnabled));
-    if (page === 'office') renderOffice();
+    if (page === 'office') { officeScene = undefined; renderOffice(); }
   };
   const alerts = field(form,'桌面任务通知',input('alerts','','checkbox'));
   alerts.checked = alertsEnabled;
@@ -435,7 +877,7 @@ function renderSettings() {
     const item = button(label,()=>{
       pet = id;
       localStorage.setItem('pet',id);
-      if (page === 'office') renderOffice();
+      if (page === 'office') { officeScene = undefined; renderOffice(); }
       renderSettings();
     }, id === pet ? 'primary' : '');
     const image = element('img');
@@ -447,13 +889,18 @@ function renderSettings() {
   modal('外观与宠物',form,list);
 }
 const renderers = { chat:renderChat,office:renderOffice,agents:renderAgents,schedule:renderSchedule,files:renderFiles,skills:renderSkills,mobile:renderMobile };
-function navigate(next, room = '总控', targetAgent = 'brain') {
+function navigate(next, room = '总控', targetAgent = 'brain', roomId = '', threadId = '') {
   page = next;
   project = room;
+  projectId = roomId;
+  selectedThread = threadId;
+  closeContextMenu();
   if (next === 'chat') agentId = targetAgent;
   const member = data.agents.find(agent => agent.id === agentId);
   $('#window-title').textContent = page === 'chat' ? member?.name || 'Lankou-工作台' : titles[page][0];
   $('#page-title').textContent = page === 'chat' ? project !== '总控' ? project : agentId === 'brain' ? '大脑 · 总控' : '直接对话' : titles[page][0];
+  $('#page-title').parentElement.hidden = page === 'office';
+  view.parentElement.classList.toggle('office-page', page === 'office');
   $('#page-subtitle').textContent = page === 'chat' ? data.agents.length ? '本地服务已连接' : '正在连接本地服务…' : titles[page][1];
   $('#context-settings').hidden = page !== 'chat';
 
@@ -475,22 +922,8 @@ async function refresh() {
     data = snapshot;
     if (!data.agents.some(agent => agent.id === agentId)) agentId = 'brain';
     refreshNavigation();
-    if (page === 'chat') {
-      if (!$('.tasks') || !$('form select')?.options.length) renderChat();
-      else {
-        const picker = $('form select');
-        const choices = data.agents.map(a => [a.id,a.name+(a.ready ? '' : '（待配置）')]);
-        const signature = JSON.stringify(choices);
-        if (picker.dataset.signature !== signature) {
-          const replacement = select(choices, agentId);
-          const selection = replacement.value;
-          picker.replaceChildren(...replacement.options);
-          picker.value = selection;
-          picker.dataset.signature = signature;
-        }
-      }
-    }
-    const signature = JSON.stringify([data.agents,data.tasks,data.automations]);
+    if (page === 'chat' && !$('.tasks')) renderChat();
+    const signature = JSON.stringify([data.agents,data.tasks,data.automations,data.catalogs]);
     if (signature !== previousView) {
       previousView = signature;
       if (page === 'chat') renderTasks();
@@ -499,7 +932,9 @@ async function refresh() {
   } catch (error) { $('#page-subtitle').textContent = '本地服务连接中断'; notice(error.message); }
 }
 $('#dialog-close').onclick = () => dialog.close();
-$('#settings').onclick = () => modal('设置',button('Agent 与人格',()=>navigate('agents')),button('桌面宠物与主题',renderSettings));
+$('#settings').onclick = () => modal('工作台设置',button('Agent 与人格',()=>editor(data.agents.find(agent=>agent.id===agentId))),
+  button('外观与开场',renderSettings),button('桌面宠物',renderSettings));
+$('#toggle-right').onclick = () => $('#open-files').click();
 $('#context-settings').onclick = () => {
   const agent = data.agents.find(member => member.id === agentId);
   if (agent) editor(agent);
@@ -553,7 +988,7 @@ $('#add-project').onclick = () => {
       await api('/api/projects',{name:name.value});
       dialog.close();
       await refresh();
-      navigate('chat',name.value.trim());
+      navigate('chat',name.value.trim(),agentId,'workbench:' + name.value.trim());
     } catch (error) { notice(error.message); }
   };
   modal('新建工作间',form);
