@@ -274,3 +274,6 @@ dialog.first-run{width:min(510px,90vw);padding:36px;border-radius:22px;color:var
 .first-run input[type=checkbox]{width:18px;height:18px;accent-color:#5684ff}
 .first-run footer{display:flex;justify-content:flex-end;gap:12px}
 .setup-error{min-height:22px;color:#f97070}
+
+.github-account{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-bottom:12px;font-size:13px}
+#dialog-content input[name=github-token]{display:block;width:100%;margin-top:12px}

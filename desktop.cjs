@@ -61,7 +61,7 @@ app.whenReady().then(async () => {
     });
     win.webContents.setWindowOpenHandler(({ url }) => {
       const target = new URL(url);
-      if (target.origin === 'https://github.com' && (target.pathname === '/search' || /^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/blob\/.+)?$/.test(target.pathname))) {
+      if (target.href === 'https://github.com/settings/personal-access-tokens/new' || target.origin === 'https://github.com' && (target.pathname === '/search' || /^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/blob\/.+)?$/.test(target.pathname))) {
         void shell.openExternal(target.href);
       }
       return { action: 'deny' };

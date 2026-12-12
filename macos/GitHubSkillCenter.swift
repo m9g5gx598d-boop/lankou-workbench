@@ -2,6 +2,8 @@ import SwiftUI
 import AppKit
 
 struct GitHubSkillCenter: View {
+    @ObservedObject private var account = SkillGitHubAccount.shared
+    @State private var loginSheet = false
     @State private var query = ""
     @State private var repositories: [Repository] = []
     @State private var skills: [Skill] = []
@@ -91,7 +93,17 @@ struct GitHubSkillCenter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("技能中心").font(.title2.bold())
+            HStack {
+                Text("技能中心").font(.title2.bold())
+                Spacer()
+                if account.login.isEmpty {
+                    Text("游客模式").foregroundStyle(.secondary)
+                    Button("登录 GitHub") { loginSheet = true }
+                } else {
+                    Text("GitHub · @" + account.login)
+                    Button("断开") { account.disconnect(); query = ""; searching = false; skills = []; repositories = [] }
+                }
+            }.sheet(isPresented:$loginSheet) { SkillAccountSheet(account:account) }
             Text("搜索公开 GitHub 仓库，选择含 SKILL.md 的技能安装到 Codex。")
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
@@ -461,7 +473,7 @@ struct GitHubSkillCenter: View {
         var request = URLRequest(url: url.url!, timeoutInterval: 20)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Lankou-Workbench", forHTTPHeaderField: "User-Agent")
-        let (body, response) = try await URLSession.shared.data(for: request)
+        let (body, response) = try await SkillGitHubAccount.shared.load(request)
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200: return try JSONDecoder().decode(T.self, from: body)
         case 403, 429: throw SkillError.failure("GitHub 限制了当前请求，请稍后再试。")
@@ -542,5 +554,105 @@ struct GitHubSkillCenter: View {
         let output = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         return (process.terminationStatus, String(decoding: output, as: UTF8.self))
+    }
+}
+
+@MainActor private final class SkillGitHubAccount: ObservableObject {
+    static let shared = SkillGitHubAccount()
+    @Published private(set) var login = ""
+    private var access = ""
+    private var attempt = UUID()
+    private struct Profile: Decodable { let login: String }
+    private static let session = URLSession(configuration: .ephemeral)
+    enum Failure: LocalizedError {
+        case cli, invalid, unavailable
+        var errorDescription: String? {
+            switch self {
+            case .cli: return "没有找到已登录的 GitHub CLI。可使用下方的只读令牌登录。"
+            case .invalid: return "GitHub 授权无效或已过期，请重新登录。"
+            case .unavailable: return "暂时无法验证 GitHub 账号，请稍后重试。"
+            }
+        }
+    }
+    private nonisolated static func localCredential() throws -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let paths = [home + "/.local/bin/gh", "/opt/homebrew/bin/gh", "/usr/local/bin/gh",
+                     Bundle.main.bundleURL.appending(path:"Contents/Helpers/gh").path]
+        guard let path = paths.first(where: FileManager.default.isExecutableFile(atPath:)) else { throw Failure.cli }
+        let command = Process(), output = Pipe()
+        command.executableURL = URL(fileURLWithPath:path)
+        command.arguments = ["auth","token","--hostname","github.com"]
+        command.standardOutput = output
+        command.standardError = FileHandle.nullDevice
+        command.standardInput = FileHandle.nullDevice
+        try command.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        command.waitUntilExit()
+        guard command.terminationStatus == 0 else { throw Failure.cli }
+        return String(decoding:data,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
+    }
+    func disconnect() { attempt = UUID(); access = ""; login = "" }
+    func connect(_ supplied: String?) async throws {
+        let ticket = UUID()
+        attempt = ticket
+        let candidate: String
+        if let supplied { candidate = supplied.trimmingCharacters(in:.whitespacesAndNewlines) }
+        else { candidate = try await Task.detached { try Self.localCredential() }.value }
+        guard candidate.range(of: #"^[A-Za-z0-9_\-]{20,512}$"#,options:.regularExpression) != nil else { throw Failure.invalid }
+        var request = URLRequest(url:URL(string:"https://api.github.com/user")!,timeoutInterval:15)
+        request.setValue("Bearer " + candidate,forHTTPHeaderField:"Authorization")
+        request.setValue("Lankou-Workbench",forHTTPHeaderField:"User-Agent")
+        let (data,response) = try await Self.session.data(for:request)
+        guard ticket == attempt else { throw CancellationError() }
+        guard (response as? HTTPURLResponse)?.statusCode != 401 else { throw Failure.invalid }
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let profile = try? JSONDecoder().decode(Profile.self,from:data), !profile.login.isEmpty else { throw Failure.unavailable }
+        access = candidate
+        login = profile.login
+    }
+    func load(_ input:URLRequest) async throws -> (Data,URLResponse) {
+        var request = input
+        let ticket = attempt
+        guard input.url?.scheme == "https", input.url?.host == "api.github.com" else { throw Failure.invalid }
+        if !access.isEmpty { request.setValue("Bearer " + access,forHTTPHeaderField:"Authorization") }
+        let result = try await Self.session.data(for:request)
+        guard ticket == attempt else { throw CancellationError() }
+        if (result.1 as? HTTPURLResponse)?.statusCode == 401 { disconnect(); throw Failure.invalid }
+        return result
+    }
+}
+
+private struct SkillAccountSheet: View {
+    @ObservedObject var account: SkillGitHubAccount
+    @Environment(\.dismiss) private var dismiss
+    @State private var token = ""
+    @State private var waiting = false
+    @State private var error = ""
+    var body: some View {
+        VStack(alignment:.leading,spacing:16) {
+            Text("登录 GitHub").font(.title.bold())
+            Text("可选 · 游客也能搜索和查看公开技能。连接只在本次运行期间有效，工作台不会保存令牌到磁盘。").foregroundStyle(.secondary)
+            Button("连接本机已登录的 GitHub CLI") { connect(nil) }.disabled(waiting)
+            Divider()
+            Text("也可以使用个人访问令牌").font(.headline)
+            Link("前往 GitHub 创建只读令牌 ↗",destination:URL(string:"https://github.com/settings/personal-access-tokens/new")!)
+            Text("仅选择公开仓库，不需要写入权限。请勿输入账号密码。").font(.callout).foregroundStyle(.secondary)
+            SecureField("粘贴 GitHub 令牌",text:$token).textFieldStyle(.roundedBorder).disabled(waiting)
+            if !error.isEmpty { Text(error).foregroundStyle(.red) }
+            HStack {
+                Button("继续使用游客模式") { account.disconnect(); dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                if waiting { ProgressView().controlSize(.small) }
+                Button("验证并登录") { connect(token) }.buttonStyle(.borderedProminent).disabled(waiting || token.isEmpty)
+            }
+        }.padding(28).frame(width:470).interactiveDismissDisabled(waiting)
+    }
+    private func connect(_ value:String?) {
+        waiting = true; error = ""; token = ""
+        Task {
+            defer { waiting = false }
+            do { try await account.connect(value); dismiss() }
+            catch { self.error = error.localizedDescription }
+        }
     }
 }

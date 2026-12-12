@@ -1,5 +1,5 @@
 import { readNativeSchedules, toggleCodexSchedule } from './native-schedules.mjs';
-import { createSkills } from './skills.mjs';
+import { createGitHubSession, createSkills } from './skills.mjs';
 import { projectCatalogs, readNativeProjects } from './native-projects.mjs';
 import { createMobileBridge } from './mobile-bridge.mjs';
 import { createServer } from 'node:http';
@@ -45,7 +45,8 @@ function findCommand(name) {
 
 const codex = process.env.WORKBENCH_CODEX || findCommand('codex');
 const pythonLauncher = process.platform === 'win32' ? findCommand('py') : '';
-const skills = createSkills(pythonLauncher || findCommand(process.platform === 'win32' ? 'python' : 'python3'),Boolean(pythonLauncher));
+const githubAccount = createGitHubSession(findCommand('gh'));
+const skills = createSkills(pythonLauncher || findCommand(process.platform === 'win32' ? 'python' : 'python3'),Boolean(pythonLauncher),githubAccount);
 const settingsPath = join(data, 'agents.json');
 const setupPath = join(data,'setup.json');
 let setup = existsSync(setupPath) ? JSON.parse(readFileSync(setupPath,'utf8')) : null;
@@ -472,6 +473,7 @@ const server = createServer(async (req, res) => {
     } catch(error) {return json({error:error.message},400);}
   }
   if (req.method === 'GET' && req.url === '/api/state') return json({ projects, tasks, agents: publicAgents(), catalogs: await getCatalogs(), automations: await visibleSchedules() });
+  if (req.method === 'GET' && req.url === '/api/github') return json(githubAccount.status());
   if (req.method === 'GET' && req.url === '/api/skills') return json(await skills.status());
   if (req.method === 'GET' && req.url === '/api/files') return json(await projectFiles());
   if (req.method === 'GET' && req.url === '/api/mobile') return json(mobile.status());
@@ -514,7 +516,7 @@ const server = createServer(async (req, res) => {
     });
     return res.end(content);
   }
-  if (req.method === 'POST' && ['/api/tasks','/api/tasks/cancel','/api/tasks/retry','/api/projects','/api/projects/delete','/api/projects/open','/api/files/open','/api/automations','/api/automations/toggle','/api/automations/run','/api/agents','/api/agents/test','/api/agents/delete','/api/skills/search','/api/skills/repository','/api/skills/detail','/api/skills/installed-detail','/api/skills/prepare','/api/skills/confirm'].includes(req.url)) {
+  if (req.method === 'POST' && ['/api/github/connect','/api/github/disconnect','/api/tasks','/api/tasks/cancel','/api/tasks/retry','/api/projects','/api/projects/delete','/api/projects/open','/api/files/open','/api/automations','/api/automations/toggle','/api/automations/run','/api/agents','/api/agents/test','/api/agents/delete','/api/skills/search','/api/skills/repository','/api/skills/detail','/api/skills/installed-detail','/api/skills/prepare','/api/skills/confirm'].includes(req.url)) {
     const allowedOrigins = [origin, 'http://localhost:' + port];
     if (req.headers.origin && !allowedOrigins.includes(req.headers.origin)) return json({}, 403);
     try {
@@ -524,6 +526,8 @@ const server = createServer(async (req, res) => {
         if (body.length > 40000) return json({ error: '内容过长' }, 413);
       }
       const parsed = JSON.parse(body);
+      if (req.url === '/api/github/connect') return json(await githubAccount.connect(parsed.source,parsed.token));
+      if (req.url === '/api/github/disconnect') return json(githubAccount.disconnect());
       if (req.url === '/api/skills/search') return json(await skills.search(parsed.q));
       if (req.url === '/api/skills/repository') return json(await skills.repository(parsed.repo));
       if (req.url === '/api/skills/installed-detail') return json(await skills.installedDetail(parsed.name));

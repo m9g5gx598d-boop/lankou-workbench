@@ -28,20 +28,53 @@ function skillLocation(input) {
   return {repo,ref,path,name:path==='.' ? repo.split('/')[1] : path.split('/').at(-1)};
 }
 
-async function github(parts, parameters) {
-  const url=new URL('/'+parts.map(encodeURIComponent).join('/'),'https://api.github.com');
-  for(const [key,value] of Object.entries(parameters || {})) url.searchParams.set(key,value);
-  const response=await fetch(url,{
-    headers:{Accept:'application/vnd.github+json','User-Agent':'Lankou-Workbench'},
-    signal:AbortSignal.timeout(20000)
-  });
-  if (response.status===403 || response.status===429) throw Error('GitHub 限制了当前请求，请稍后重试。');
-  if (response.status===404) throw Error('没有找到公开仓库或技能文件。');
-  if (!response.ok) throw Error('GitHub 请求失败，请稍后重试。');
-  return response.json();
+// Credentials are scoped to one service process and never included in snapshots.
+export function createGitHubSession(cli, request=fetch) {
+  let token='', login='', revision=0;
+  function disconnect() { revision++; token=''; login=''; return {login}; }
+  async function connect(source, value) {
+    const current=++revision;
+    let candidate='';
+    if (source==='cli') {
+      if(!cli) throw Error('未找到 GitHub CLI，请改用只读令牌。');
+      try {
+        const result=await exec(cli,['auth','token','--hostname','github.com'],{timeout:10000,windowsHide:true});
+        candidate=result.stdout.trim();
+      } catch {throw Error('本机 GitHub CLI 未登录，请使用只读令牌。');}
+    } else if(source==='token' && typeof value==='string') candidate=value.trim();
+    if(!/^[a-zA-Z0-9_-]{20,512}$/.test(candidate)) throw Error('请输入有效的 GitHub 令牌。');
+    const profile=await github(['user'],{},candidate);
+    if (revision!==current || !profile?.login) throw Error('连接已取消或账号验证失败。');
+    token=candidate;
+    login=profile.login;
+    return {login};
+  }
+  async function github(parts, parameters, access=token) {
+    const current=revision;
+    const url=new URL('/'+parts.map(encodeURIComponent).join('/'),'https://api.github.com');
+    for(const [key,value] of Object.entries(parameters || {})) url.searchParams.set(key,value);
+    if (url.origin!=='https://api.github.com') throw Error('无效的 GitHub 地址。');
+    const response=await request(url,{
+      redirect:'error',
+      headers:{...(access ? {Authorization:'Bearer '+access}:{}),Accept:'application/vnd.github+json','User-Agent':'Lankou-Workbench'},
+      signal:AbortSignal.timeout(20000)
+    });
+    if (current!==revision) throw Error('GitHub 连接已改变，请重新搜索。');
+    if (response.status===401) {
+      if(access===token) disconnect();
+      throw Error('GitHub 授权无效或已过期，请重新登录。');
+    }
+    if (response.status===403 || response.status===429) throw Error('GitHub 限制了当前请求，请稍后重试。');
+    if (response.status===404) throw Error('没有找到公开仓库或技能文件。');
+    if (!response.ok) throw Error('GitHub 请求失败，请稍后重试。');
+    const result=await response.json();
+    if(current!==revision) throw Error('登录状态已变更。');
+    return result;
+  }
+  return {connect,disconnect,status:()=>({login}),github:(parts,params)=>github(parts,params)};
 }
 
-async function repository(repo) {
+async function readRepository(repo,github) {
   if (!allowedRepo(repo)) throw Error('请输入公开仓库地址。');
   const parts=['repos',...repo.split('/')];
   const metadata=await github(parts);
@@ -68,7 +101,9 @@ function repoFrom(value) {
   } catch {}
 }
 
-export function createSkills(python, pythonLauncher = false) {
+export function createSkills(python, pythonLauncher = false, account=createGitHubSession()) {
+  const github=account.github;
+  const repository=repo=>readRepository(repo,github);
   const home=homedir();
   const shelf=join(process.env.CODEX_HOME || join(home,'.codex'),'skills');
   const installer=join(shelf,'.system','skill-installer','scripts','install-skill-from-github.py');

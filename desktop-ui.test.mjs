@@ -125,6 +125,13 @@ try {
   console.log('Desktop UI shows official WeChat QR under 配置微信.');
   await evaluate("document.querySelector('[data-page=skills]').click(); true");
   await check(()=>evaluate("document.querySelector('.skill-results')?.textContent.includes('PDF 文档')"),'skills default recommendations');
+  assert.equal(await evaluate("document.querySelector('.github-account button').textContent"),'登录 GitHub');
+  await evaluate("document.querySelector('.github-account button').click();true");
+  await check(()=>evaluate("Boolean(document.querySelector('dialog[open] input[name=github-token][type=password]'))"),'optional GitHub login');
+  await evaluate("document.querySelector('#dialog-content input').value='invalid';document.querySelector('#dialog-content .primary').click();true");
+  await check(()=>evaluate("document.querySelector('#dialog-content').textContent.includes('有效的 GitHub 令牌')"),'invalid token feedback');
+  await evaluate("document.querySelector('#dialog-close').click(); true");
+  assert.equal(await evaluate("document.querySelector('.github-account').textContent.includes('游客模式')"),true);
   await evaluate("document.querySelector('.skill-card').click(); true");
   await check(()=>evaluate("document.querySelector('.skill-detail')?.textContent.match(/^---/m)?.[0]"),'real GitHub SKILL.md is shown in the app',25000);
   await evaluate("document.querySelector('#dialog-close').click(); true");

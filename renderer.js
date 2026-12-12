@@ -1060,7 +1060,50 @@ async function renderSkills() {
   feedback.setAttribute('role','status');
   const results=element('section',null,'skill-results');
   const installed=element('section',null,'installed-skills');
-  view.replaceChildren(form,feedback,results,installed);
+  const account=element('div',null,'github-account');
+  view.replaceChildren(account,form,feedback,results,installed);
+  function showAccount({login}) {
+    const action=login ? button('断开',async()=>{
+      await api('/api/github/disconnect',{});
+      if (account.isConnected) await renderSkills();
+    }) : button('登录 GitHub',loginDialog);
+    account.replaceChildren(element('span',login?'GitHub · @'+login:'游客模式 · 可直接搜索公开技能','muted'),action);
+  }
+  function loginDialog() {
+    const token=input('github-token','','password');
+    token.autocomplete='off';
+    token.placeholder='粘贴 GitHub 令牌';
+    const link=element('a','前往 GitHub 创建只读令牌 ↗');
+    link.href='https://github.com/settings/personal-access-tokens/new';
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+    const status=element('p','','muted');
+    let pending=false;
+    const cli=button('连接本机已登录的 GitHub CLI',()=>connect('cli'));
+    const verify=button('验证并登录',()=>connect('token'),'primary');
+    const cancel=button('继续使用游客模式',()=>dialog.close());
+    async function connect(source) {
+      if(pending) return;
+      pending=cli.disabled=verify.disabled=true;
+      status.textContent='正在验证 GitHub 账号…';
+      const value=source==='token'?token.value:'';
+      token.value='';
+      try {
+        const profile=await api('/api/github/connect',{source,token:value});
+        pending=false;
+        if(status.isConnected && dialog.open) {showAccount(profile); dialog.close();}
+      } catch(e) {status.textContent=e.message;}
+      finally {pending=cli.disabled=verify.disabled=false;}
+    }
+    modal('登录 GitHub',element('p','可选 · 仅本次运行有效，工作台不会将令牌保存到磁盘。'),cli,
+      element('p','也可以使用个人访问令牌。仅选择公开仓库，不需要写入权限。请勿输入账号密码。'),link,token,status,verify,cancel);
+    dialog.addEventListener('close',()=>{
+      token.value='';
+      if(pending) api('/api/github/disconnect',{}).then(showAccount).catch(()=>{});
+    },{once:true});
+  }
+  showAccount(await api('/api/github'));
+  feedback.addEventListener('github-refresh',()=>api('/api/github').then(showAccount).catch(()=>{}));
   let status=await api('/api/skills');
   if (!form.isConnected) return;
 
@@ -1145,7 +1188,7 @@ async function renderSkills() {
       show('搜索结果',result.skills,result.repositories);
       feedback.textContent=result.truncated ? 'GitHub 只返回了部分目录。' : '';
     } catch(error) {feedback.textContent=error.message;}
-    finally { submit.disabled=false; }
+    finally { submit.disabled=false; feedback.dispatchEvent(new Event('github-refresh')); }
   };
   show('推荐技能',status.featured);
   renderInstalled();

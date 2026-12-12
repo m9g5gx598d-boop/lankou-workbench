@@ -150,3 +150,31 @@ test('office dispatch visits the brain before seating using consistent direction
   assert.deepEqual(walkFrame([.3,.4],[.3,.3],290),{frame:10,flip:false});
   assert.deepEqual(walkFrame([.3,.4],[.3,.5],435),{frame:15,flip:false});
 });
+
+test('GitHub connection is optional, memory only, and cleared on disconnect or expiry', async()=>{
+  const {createGitHubSession}=await import('./skills.mjs');
+  const seen=[];
+  let expired=false;
+  const session=createGitHubSession('',async(url,options)=>{
+    assert.equal(url.origin,'https://api.github.com');
+    assert.equal(options.redirect,'error');
+    seen.push(options.headers.Authorization);
+    return Response.json(url.pathname==='/user'?{login:'demo',extra:'not exposed'}:{items:[]},{status:expired?401:200});
+  });
+  const mock='x'.repeat(35);
+  assert.deepEqual(session.status(),{login:''});
+  await session.github(['search','repositories']);
+  assert.equal(seen.at(-1),undefined);
+  await assert.rejects(session.connect('cli'));
+  await assert.rejects(session.connect('token','invalid'));
+  assert.deepEqual(await session.connect('token',mock),{login:'demo'});
+  await session.github(['search','repositories']);
+  assert.equal(seen.at(-1),'Bearer '+mock);
+  session.disconnect();
+  await session.github(['search','repositories']);
+  assert.equal(seen.at(-1),undefined);
+  await session.connect('token',mock);
+  expired=true;
+  await assert.rejects(session.github(['search','repositories']));
+  assert.deepEqual(session.status(),{login:''});
+});
