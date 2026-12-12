@@ -1,32 +1,54 @@
 # Lankou-工作台
 
-一个本地 AI 团队工作台。给总控下达任务，按工作间保存记录，由大脑把任务拆给配置好的员工。代码开放，工作台可免费使用。模型 API 和厂商订阅由各服务方计费。
+**一个桌面应用，管理你的 AI 员工、项目和任务进度。**
 
-## 安装包
+在对话中心给「大脑」下达任务，大脑根据员工职责拆解并派单。你可以在同一个窗口查看各员工的任务、进度和产出，也可以在像素办公室里点击人物或信封查看详情。
 
-| 平台 | 文件 | 说明 |
+[下载 macOS 版](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.1/Lankou-Workbench-macOS-Universal.dmg) · [下载 Windows x64 版](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.1/Lankou-Workbench-0.1.1-Windows-x64-Setup.exe) · [查看发布说明](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/tag/v0.1.1)
+
+![macOS 原生端的像素办公室，左侧是 Agent 团队，右侧是角色、工位和休息区](docs/images/macos-pixel-office.jpg)
+
+*本文图片来自 macOS 原生端。派单截图使用演示任务。*
+
+## 核心功能
+
+| 功能 | 你可以做什么 |
+| --- | --- |
+| 大脑拆解和派单 | 从一个对话入口下任务，按各 Agent 的职责分派子任务，在总控查看进度和结果。大脑可以使用已登录的 Codex CLI。 |
+| 自定义 AI 员工 | 设置员工的人格、擅长任务和交付要求。通过本机 CLI 或兼容 API 接入 Codex、Google Antigravity、WorkBuddy Code、Gemini、豆包等，也可以自定义添加。 |
+| 工作间和任务留痕 | 按「员工 → 工作间 → 任务」查看记录，右键管理员工或工作间。支持读取本机 Codex、Google Antigravity 和 WorkBuddy Code 的原生会话索引与摘要。 |
+| 像素办公室 | 看员工走去领任务、回工位开工，点信封查看进度。空闲角色会在办公室活动，启用的生肖桌宠也可出现在办公室。 |
+| 微信小助理 | 在应用内打开扫码绑定。绑定并启动桥接后，可将任务完成提醒发到个人微信。 |
+| 技能和日常工作 | 搜索 GitHub 技能、查看 `SKILL.md`、配置定时任务，并在右侧面板按员工筛选产出文件。技能安装沿用本机 Codex 安装器和 SkillScan。 |
+
+### 从一句指令到分工
+
+示例指令是「做一份下周品牌短视频计划，并整理成项目交付物」。大脑会把选题调研和脚本整理拆成子任务，分别分派给合适的员工。
+
+![macOS 原生端的大脑总控展示短视频计划及两条子任务](docs/images/macos-task-dispatch.png)
+
+### 添加一个员工
+
+点击侧栏「添加 Agent」，选择厂商或「自定义添加」，设置 API 或本机 CLI，再填入该员工的职责与交付要求。已有员工可在侧栏右键进入设置。
+
+![macOS 原生端添加 Agent 的厂商列表和自定义配置表单](docs/images/macos-add-agent.jpg)
+
+## 系统与安装
+
+| 平台 | 下载 | 说明 |
 | --- | --- | --- |
-| macOS 14 及以上 | `Lankou-Workbench-macOS-Universal.dmg` | 原生 SwiftUI 版，支持 Apple 芯片和 Intel。内置运行时，界面和已有功能沿用原版。 |
-| Windows x64 | `Lankou-Workbench-0.1.0-Windows-x64-Setup.exe` | 初版 Windows 移植预览。后续版本见 Releases。 |
+| macOS 14 及以上 | [通用 DMG](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.1/Lankou-Workbench-macOS-Universal.dmg) | SwiftUI 原生版，支持 Apple 芯片和 Intel。打开 DMG 后将应用拖到「应用程序」。 |
+| Windows x64 | [安装程序](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.1/Lankou-Workbench-0.1.1-Windows-x64-Setup.exe) | 运行 EXE 安装。已在 Windows 测试机实际安装并验证右键菜单、项目导航、扫码弹窗与办公室派单。 |
 
-Windows 工作台使用与原版相同的开场素材、像素办公室与角色画面。选择员工后，侧栏显示该员工的本地项目及任务。已支持读取本机 Codex、Google Antigravity 和 WorkBuddy Code 的会话索引，原生会话以标题和摘要预览。原生数据留在本机，跨电脑传输需要单独迁移。
+当前版本是预发布。Windows 安装包未做代码签名，macOS 安装包未做 Apple 公证。连接模型需要自己的账号、订阅或 API 密钥，费用由相应厂商决定。
 
-小助理中点击「配置微信」可直接弹出二维码。若本机无桥接组件，应用会从 cc-connect 的公开发行页下载并校验固定版本。接收微信消息或发送测试提醒需要先完成扫码，并给小助理发送第一条消息。工作台内置技能列表和 GitHub 说明预览。实际技能安装沿用本机 Codex 技能安装器和 SkillScan。
+在 Windows 上首次配置微信时，如找不到桥接组件，工作台会下载并校验固定版本的 cc-connect。扫码确认后，先在微信给小助理发一条消息，再从工作台发送测试提醒。项目和历史保存在本机，跨电脑迁移需要单独处理。
 
-安装包使用临时签名或无发布者签名。第三方分发可另行配置 Apple 开发者公证和 Windows 代码签名。
+## 源码与数据
 
-## 从源码运行与构建
+- Mac 原生源码与构建说明在 [macos](macos/README.md)。
+- Windows 版源码在仓库根目录。使用 Node.js 24 执行 `npm ci`、`npm start`，或用 `npm run dist:win` 打包。
+- [GitHub Actions](https://github.com/m9g5gx598d-boop/lankou-workbench/actions) 提供构建记录与测试结果。
+- 任务、项目配置和凭据存放在本机。公开仓库和安装包不包含个人任务历史、微信登录信息或 API 密钥。
 
-- 原生 Mac 源码在 [macos](macos/README.md)。
-- Windows 源码位于仓库根目录。安装 Node.js 22 及以上版本，运行 `npm ci`、`npm start`。在 Windows 上运行 `npm test` 和 `npm run dist:win` 可测试并生成安装器。
-- GitHub Actions 配置会在 macOS 和 Windows 运行器分别打包，产物显示在对应运行记录的 Artifacts 中。
-
-初次运行在 Agent 设置里填写模型信息并测试连接。API 使用自己的地址和密钥；本机 CLI 需先安装并授权。Windows 中填真实可执行文件 `.exe` 的绝对路径，通用 CLI 用标准输入接收任务、用标准输出返回结果。Codex 内置连接使用只读沙盒。
-
-## 本地数据
-
-所有任务、配置和密钥保存在用户自己的本地应用数据目录。源码仓库和安装包不包含原开发机器的密钥、任务、微信二维码或登录数据。API 密钥当前由本机服务从应用配置文件读取，请妥善处理配置备份。
-
-## 许可
-
-项目代码采用 [MIT 许可证](LICENSE)。Lankou Studio 名称及标志保留品牌权利。各模型和第三方工具遵循各自的许可。
+代码采用 [MIT 许可证](LICENSE)。Lankou Studio 名称和标志保留品牌权利。各第三方模型和工具遵循其各自的许可。
