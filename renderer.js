@@ -982,7 +982,9 @@ function agentForm(existing, chosenProvider) {
   };
   const actions = element('div',null,'row');
   actions.append(test,submit);
-  form.append(reply,actions);
+  const pane=element('div',null,'agent-fields');
+  pane.append(...form.children);
+  form.append(pane,reply,actions);
   form.classList.add('agent-form');
   return form;
 }

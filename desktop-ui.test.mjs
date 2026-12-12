@@ -121,12 +121,16 @@ try {
   await check(()=>evaluate("document.querySelector('.market-bar')?.textContent.includes('自定义添加')"),'vendor market and custom agent entry');
   await evaluate("[...document.querySelectorAll('.vendor')].find(item=>item.querySelector('strong')?.textContent==='豆包').click(); true");
   await check(()=>evaluate("document.querySelector('.market-config h2').textContent==='豆包'"),'vendor-specific setup');
-  assert.equal(await evaluate("document.querySelector('#dialog-content select').parentElement.hidden"),true);
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('#dialog-content select').parentElement).display==='none'"),true);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('#dialog-content select')[1].options].map(item=>item.textContent)"),['API','本机 CLI']);
   await check(()=>evaluate("document.querySelectorAll('.vendor').length===16"),'all native vendor presets are present');
   await evaluate("(() => {const search=document.querySelector('[name=vendor-search]'); search.value='DeepSeek'; search.dispatchEvent(new Event('input')); return true;})()");
   await check(()=>evaluate("document.querySelectorAll('.vendor').length===1 && document.querySelector('.vendor strong').textContent==='DeepSeek'"),'vendor search filters the left pane');
   await evaluate("(() => {const search=document.querySelector('[name=vendor-search]'); search.value=''; search.dispatchEvent(new Event('input')); return true;})()");
+  await check(()=>evaluate("getComputedStyle(document.querySelector('.market-config [name=path]').parentElement).display==='none'"),'API setup hides CLI path');
+  await evaluate("(() => {const kind=document.querySelectorAll('.market-config select')[1]; kind.value='cli'; kind.dispatchEvent(new Event('change')); return true;})()");
+  await check(()=>evaluate("getComputedStyle(document.querySelector('.market-config [name=endpoint]').parentElement).display==='none' && getComputedStyle(document.querySelector('.market-config [name=path]').parentElement).display!=='none'"),'CLI setup hides API inputs');
+  await evaluate("(() => {const kind=document.querySelectorAll('.market-config select')[1]; kind.value='api'; kind.dispatchEvent(new Event('change')); return true;})()");
   await screenshot('agent-market');
   await evaluate("document.querySelector('#dialog-close').click(); true");
   await evaluate("document.querySelector('#settings').click(); true");

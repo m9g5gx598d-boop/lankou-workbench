@@ -256,3 +256,13 @@ nav i{flex:0 0 19px}
 .effort-line{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;margin-top:8px}
 .effort-option{border:0;background:var(--bg);padding:5px 2px;font-size:12px}
 .effort-option[aria-pressed="true"]{background:var(--blue);color:white}
+
+[hidden]{display:none!important}
+.market-config{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.market-config>.agent-form{display:flex;flex:1;min-height:0;flex-direction:column}
+.market-config .agent-fields{min-height:0;overflow:auto;padding-right:3px}
+.market-config .agent-fields>label{display:grid;grid-template-columns:minmax(99px,1fr) minmax(0,1.4fr);column-gap:9px;align-items:center;margin:0 0 8px}
+.market-config .agent-fields :is(input,select,textarea){margin:0;padding:5px 8px;background:var(--bg)}
+.market-config .agent-fields textarea{min-height:48px}
+.market-config .agent-form>.row{flex:none;justify-content:space-between;border-top:1px solid var(--line);padding-top:8px}
+.market-config .agent-form>p:empty{display:none}
