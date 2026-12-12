@@ -263,7 +263,7 @@ function currentProject() {
 }
 
 function refreshNavigation() {
-  for (const item of document.querySelectorAll('[data-page]')) {
+  for (const item of document.querySelectorAll('nav [data-page]')) {
     item.classList.toggle('active', item.dataset.page === page && (page !== 'chat' || project === '总控'));
   }
   const rooms = data.catalogs?.[agentId] || [];
@@ -1020,12 +1020,13 @@ function renderSchedule() {
       const task=await api('/api/automations/run',{id:item.id});
       navigate('chat',task.project,task.agentId);
       await refresh();
-    },'quiet-button'),button(item.status==='ACTIVE' ? '暂停' : '启用',async()=>{
+    },'quiet-button'));
+    if (item.editable!==false) actions.append(button(item.status==='ACTIVE' ? '暂停' : '启用',async()=>{
       await api('/api/automations/toggle',{id:item.id});
       await refresh();
     },'quiet-button'));
     const title=element('div',null,'row');
-    title.append(element('strong',item.name),element('span','工作台','tag'),
+    title.append(element('strong',item.name),element('span',item.source || '工作台定时','tag'),
       element('span',item.status==='ACTIVE' ? '运行中' : '已暂停','tag'));
     header.append(title,actions);
     return card(header,element('p','周期：'+item.schedule+' · 执行 Agent：'+item.agentName,'muted'),element('p',item.prompt));
@@ -1471,7 +1472,7 @@ if (navigator.windowControlsOverlay?.visible) document.body.classList.add('nativ
 navigator.windowControlsOverlay?.addEventListener('geometrychange', event => {
   document.body.classList.toggle('native-window-overlay',event.visible);
 });
-for (const item of document.querySelectorAll('[data-page]')) item.onclick = () => navigate(item.dataset.page);
+for (const item of document.querySelectorAll('nav [data-page]')) item.onclick = () => navigate(item.dataset.page);
 $('#add-project').onclick = () => {
   const form = element('form');
   const name = field(form, '工作间名称',input('name'));

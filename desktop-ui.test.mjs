@@ -124,9 +124,9 @@ try {
   assert.equal(await evaluate("document.querySelector('#dialog-content select').parentElement.hidden"),true);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('#dialog-content select')[1].options].map(item=>item.textContent)"),['API','本机 CLI']);
   await check(()=>evaluate("document.querySelectorAll('.vendor').length===16"),'all native vendor presets are present');
-  await evaluate("const search=document.querySelector('[name=vendor-search]'); search.value='DeepSeek'; search.dispatchEvent(new Event('input')); true");
+  await evaluate("(() => {const search=document.querySelector('[name=vendor-search]'); search.value='DeepSeek'; search.dispatchEvent(new Event('input')); return true;})()");
   await check(()=>evaluate("document.querySelectorAll('.vendor').length===1 && document.querySelector('.vendor strong').textContent==='DeepSeek'"),'vendor search filters the left pane');
-  await evaluate("const search=document.querySelector('[name=vendor-search]'); search.value=''; search.dispatchEvent(new Event('input')); true");
+  await evaluate("(() => {const search=document.querySelector('[name=vendor-search]'); search.value=''; search.dispatchEvent(new Event('input')); return true;})()");
   await screenshot('agent-market');
   await evaluate("document.querySelector('#dialog-close').click(); true");
   await evaluate("document.querySelector('#settings').click(); true");

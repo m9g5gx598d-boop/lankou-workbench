@@ -1,3 +1,4 @@
+import { readNativeSchedules, toggleCodexSchedule } from './native-schedules.mjs';
 import { createSkills } from './skills.mjs';
 import { projectCatalogs, readNativeProjects } from './native-projects.mjs';
 import { createMobileBridge } from './mobile-bridge.mjs';
@@ -148,6 +149,22 @@ async function getCatalogs() {
   }
   if (catalogRefresh) await catalogRefresh;
   return projectCatalogs(agents,projects,tasks,workspaceRoot,nativeCatalog);
+}
+
+let schedulesCache;
+let schedulesTTL = 0;
+function nativeSchedules(force=false) {
+  if (force || !schedulesCache || Date.now()>=schedulesTTL) {
+    const home=process.env.WORKBENCH_NATIVE_HOME || homedir();
+    const codexHome=process.env.WORKBENCH_NATIVE_HOME ? undefined : process.env.CODEX_HOME;
+    schedulesCache=readNativeSchedules(home,codexHome);
+    schedulesTTL=Date.now()+5000;
+  }
+  return schedulesCache;
+}
+async function visibleSchedules() {
+  const external=await nativeSchedules();
+  return [...external.map(({filePath,...item})=>item),...localAutos.map(item=>({...item,source:'工作台定时',editable:true}))];
 }
 
 function taskDirectory(project, projectPath) {
@@ -427,7 +444,7 @@ const server = createServer(async (req, res) => {
   const expected = Buffer.from(key);
   if (token.length !== expected.length || !timingSafeEqual(token, expected)) return json({}, 403);
   if (req.headers.origin && req.headers.origin !== origin) return json({}, 403);
-  if (req.method === 'GET' && req.url === '/api/state') return json({ projects, tasks, agents: publicAgents(), catalogs: await getCatalogs(), automations: localAutos });
+  if (req.method === 'GET' && req.url === '/api/state') return json({ projects, tasks, agents: publicAgents(), catalogs: await getCatalogs(), automations: await visibleSchedules() });
   if (req.method === 'GET' && req.url === '/api/skills') return json(await skills.status());
   if (req.method === 'GET' && req.url === '/api/files') return json(await projectFiles());
   if (req.method === 'GET' && req.url === '/api/mobile') return json(mobile.status());
@@ -565,19 +582,26 @@ const server = createServer(async (req, res) => {
         return json({ automations: localAutos });
       }
       if (req.url === '/api/automations/toggle') {
-        const item = (localAutos).find(a => a.id === parsed.id);
-        if (!item) return json({ error: '定时任务不存在' }, 404);
-        const nextStatus = item.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
-        item.status = nextStatus;
-        persistLocalAutos();
-        return json({ automations: localAutos });
+        const item=localAutos.find(task=>task.id===parsed.id);
+        if (item) {
+          item.status=item.status==='ACTIVE' ? 'PAUSED' : 'ACTIVE';
+          persistLocalAutos();
+        } else {
+          const external=(await nativeSchedules(true)).find(task=>task.id===parsed.id);
+          if (!external) return json({error:'定时任务不存在'},404);
+          if (!external.editable) return json({error:'请在 cc-connect 中修改这条定时任务的状态。'},409);
+          await toggleCodexSchedule(external);
+          await nativeSchedules(true);
+        }
+        return json({automations:await visibleSchedules()});
       }
       if (req.url === '/api/automations/run') {
-        const item = (localAutos).find(a => a.id === parsed.id);
-        if (!item) return json({ error: '定时任务不存在' }, 404);
-        const targetAgent = ready(agentById(item.agentId)) ? item.agentId : 'brain';
-        const created = createTask({ prompt: item.prompt, project: '总控', agentId: targetAgent });
-        return json(created, 202);
+        const item=localAutos.find(task=>task.id===parsed.id) ||
+          (await nativeSchedules(true)).find(task=>task.id===parsed.id);
+        if (!item || !item.prompt?.trim()) return json({error:'定时任务不存在或缺少执行指令。'},404);
+        const target=ready(agentById(item.agentId)) ? item.agentId : 'brain';
+        if (!ready(agentById(target))) return json({error:'请先配置定时任务的执行员工。'},409);
+        return json(createTask({prompt:item.prompt,project:'总控',agentId:target}),202);
       }
       if (req.url === '/api/agents/delete') {
         if (parsed.id === 'brain') return json({ error: '大脑属于工作台的总控入口，可以在设置中调整模型。' }, 409);

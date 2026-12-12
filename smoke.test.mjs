@@ -47,6 +47,13 @@ test('desktop API can configure agents, dispatch tasks, and list workspace files
   await writeFile(join(buddyDir,'conversation.jsonl'),JSON.stringify({
     cwd:nativeFolder,message:{content:[{type:'text',text:'WorkBuddy 项目历史'}]}
   }));
+  const scheduled = join(codexDir,'automations','native-fixture');
+  const bridgeCrons = join(nativeHome,'.cc-connect','crons');
+  await mkdir(scheduled,{recursive:true});
+  await mkdir(bridgeCrons,{recursive:true});
+  await writeFile(join(scheduled,'automation.toml'),
+    'name = "原生定时任务"\nprompt = "生成摘要"\nstatus = "ACTIVE"\nrrule = "FREQ=DAILY;BYHOUR=9;BYMINUTE=5"\n');
+  await writeFile(join(bridgeCrons,'example.json'),JSON.stringify({name:'桥接定时任务',cron:'5 9 * * *',prompt:'生成晨报'}));
   const child = spawn(process.execPath, ['server.mjs'], {
     stdio:['ignore','pipe','inherit'],env:{...process.env,WORKBENCH_DATA:root,WORKBENCH_NATIVE_HOME:nativeHome,WORKBENCH_PROJECTS:workspaces,WORKBENCH_PORT:'0',WORKBENCH_ACCESS_TOKEN:key}
   });
@@ -85,6 +92,13 @@ test('desktop API can configure agents, dispatch tasks, and list workspace files
   assert.equal(catalog.antigravity.find(room=>!room.local).items[0].preview,'原生摘要');
   assert.equal(catalog.workbuddy.find(room=>!room.local).items[0].title,'WorkBuddy 项目历史');
   assert.ok(catalog.gemini.every(room=>room.local));
+  const schedules = (await call('/api/state')).automations;
+  const nativeSchedule = schedules.find(item=>item.id==='codex:native-fixture');
+  assert.equal(nativeSchedule.schedule,'每天 09:05');
+  assert.equal(nativeSchedule.filePath,undefined);
+  assert.equal(schedules.find(item=>item.id==='cc:example.json').source,'cc-connect');
+  const toggled = await call('/api/automations/toggle',{id:'codex:native-fixture'});
+  assert.equal(toggled.automations.find(item=>item.id==='codex:native-fixture').status,'PAUSED');
   assert.equal(catalog.brain,undefined);
   assert.equal((await request('/api/projects/open',{agentId:'gemini',projectId:'native:' + nativeFolder})).status,404);
   const endpoint = 'http://127.0.0.1:' + mock.address().port + '/chat/completions';

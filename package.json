@@ -35,6 +35,7 @@
       "server.mjs",
       "office-motion.mjs",
       "native-projects.mjs",
+      "native-schedules.mjs",
       "skills.mjs",
       "mobile-bridge.mjs",
       "bridge-runtime.mjs",
