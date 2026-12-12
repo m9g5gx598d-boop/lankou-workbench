@@ -10,7 +10,7 @@ let quitting = false;
 if (!app.requestSingleInstanceLock()) app.quit();
 
 function launchService(key) {
-  const data = join(app.getPath('userData'), 'workbench');
+  const data = join(app.getPath('userData'), 'community-v1');
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', WORKBENCH_ACCESS_TOKEN: key, WORKBENCH_PORT: '0', WORKBENCH_DATA: data };
   if (process.platform === 'win32') env.WORKBENCH_BUNDLED_CC_CONNECT = join(process.resourcesPath, 'cc-connect', 'cc-connect.exe');
   service = spawn(process.execPath, [join(app.getAppPath(), 'server.mjs')], {
@@ -34,7 +34,7 @@ app.whenReady().then(async () => {
   if (!app.hasSingleInstanceLock()) return;
   const key = randomBytes(32).toString('hex');
   const origin = await launchService(key);
-  const isolated = session.fromPartition('persist:lankou-workbench');
+  const isolated = session.fromPartition('persist:lankou-community');
   isolated.webRequest.onBeforeSendHeaders({ urls: ['http://127.0.0.1/*'] }, (details, callback) => {
     const headers = { ...details.requestHeaders };
     if (new URL(details.url).origin === origin) headers['X-Workbench-Token'] = key;

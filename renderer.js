@@ -50,7 +50,7 @@ let previousStates;
 let previousView;
 let agentId = 'brain';
 let pet = localStorage.getItem('pet') || 'dog';
-let petEnabled = localStorage.getItem('petEnabled') !== 'false';
+let petEnabled = localStorage.getItem('petEnabled') === 'true';
 let alertsEnabled = localStorage.getItem('alertsEnabled') === 'true';
 let appearance = localStorage.getItem('theme') || 'dark';
 const themePresets = [
@@ -1493,6 +1493,51 @@ $('#add-project').onclick = () => {
   };
   modal('新建工作间',form);
 };
-navigate('chat');
-refresh();
-setInterval(refresh,2400);
+async function firstRun() {
+  const config=await api('/api/setup');
+  if(!config.complete) {
+    const panel=element('dialog',null,'first-run');
+    panel.id='setup';
+    panel.oncancel=e=>e.preventDefault();
+    document.body.append(panel);
+    const room=input('workspace','');
+    room.placeholder='例如：我的第一个项目';
+    room.maxLength=40;
+    const cli=input('cli','','checkbox'), team=input('team','','checkbox'), history=input('history','','checkbox');
+    const option=(control,text)=>{const label=element('label');label.append(control,document.createTextNode(text));return label;};
+    const steps=[
+      ['创建工作间','工作间保存在本机。请填写一个新项目名称，已有工作台的配置不会被覆盖。',room],
+      ['连接大脑',config.cliAvailable?'已找到 Codex CLI。勾选后使用本机已登录的账号。也可以稍后右键大脑，在设置中配置 API。':'未找到 Codex CLI。进入后右键大脑配置 API，或安装并登录 CLI 后在设置中连接。',option(cli,'使用本机 Codex 和员工 CLI')],
+      ['组建团队','默认只创建大脑。员工可在侧栏单独添加，API 密钥需要自己填写。',option(team,'加入五个标准员工模板'),option(history,'同步本机 Agent 项目、会话摘要和外部定时任务')],
+      ['开始使用','请先右键大脑打开设置，检查模型连接。需要手机通知时，打开「小助理」→「配置微信」并扫码。未绑定前不会发送消息。']
+    ];
+    cli.disabled=!config.cliAvailable;
+    await new Promise(resolve=>{
+      let i=0;
+      function draw(){
+        const [title,help,...fields]=steps[i];
+        const error=element('p','','setup-error');
+        const actions=element('footer');
+        const next=button(i===3?'进入工作台':'下一步',async()=>{
+          if(!room.value.trim()){error.textContent='请先填写工作间名称';room.focus();return;}
+          if(i<3){i++;draw();return;}
+          next.disabled=true;
+          try{
+            await api('/api/setup',{name:room.value,cli:cli.checked,history:history.checked,team:team.checked});
+            panel.close();panel.remove();resolve();
+          }catch(e){error.textContent=e.message;next.disabled=false;}
+        },'primary');
+        if(i) actions.append(button('上一步',()=>{i--;draw();}));
+        actions.append(next);
+        panel.replaceChildren(element('small','LANKOU  /  初始设置     '+(i+1)+' / 4'),element('h1',title),element('p',help),...fields,error,actions);
+        if(!panel.open)panel.showModal();
+        if(!i)room.focus();
+      }
+      draw();
+    });
+  }
+  navigate('chat');
+  await refresh();
+  setInterval(refresh,2400);
+}
+firstRun().catch(e=>notice(e.message));

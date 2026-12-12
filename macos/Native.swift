@@ -234,7 +234,7 @@ struct ThemePreset: Identifiable {
         splashTitle = d.string(forKey: "theme.splashTitle") ?? "Lankou-工作台"
         splashButton = d.string(forKey: "theme.splashButton") ?? "进入工作台"
         customSplashPath = d.string(forKey: "theme.customSplashPath") ?? ""
-        petEnabled = d.object(forKey: "pet.enabled") as? Bool ?? true
+        petEnabled = d.object(forKey: "pet.enabled") as? Bool ?? false
         petTemplate = (d.string(forKey: "pet.template").flatMap(PetTemplate.init(rawValue:)) ?? .dog).rawValue
         petName = d.string(forKey: "pet.name") ?? "小蓝"
         let savedSize = d.double(forKey: "pet.size")
@@ -512,7 +512,7 @@ struct PetTaskNotice: Identifiable {
     @Published var mobileBusy = false
     @Published var weixinQR: NSImage? = nil
 
-    @Published var rooms = ["总控", "自动找工作", "视频剪辑", "数字化转型", "蓝寇的AI科普", "vibe知识大赏"]
+    @Published var rooms = ["总控"]
     @Published var catalogs: [String: [CatalogProject]] = [:]
     @Published var automations: [AutomationItem] = []
     @Published var files: [AgentFileItem] = []
@@ -530,7 +530,7 @@ struct PetTaskNotice: Identifiable {
     private var token: String?
     private let serviceAccessKey = UUID().uuidString + UUID().uuidString
     private var launchedAt: Date?
-    private let base = URL(string: "http://127.0.0.1:4318")!
+    private let base = URL(string: "http://127.0.0.1:14381")!
 
     func agentIcon(_ agent: Agent) -> String {
         switch agent.id {
@@ -551,7 +551,7 @@ struct PetTaskNotice: Identifiable {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let dir = room == "总控"
             ? Bundle.main.bundleURL.deletingLastPathComponent()
-            : home.appending(path: "Library/Application Support/Lankou Workbench/Workspaces").appending(path: room)
+            : home.appending(path: "Library/Application Support/Lankou Community/Workspaces").appending(path: room)
         NSWorkspace.shared.open(dir)
     }
 
@@ -591,7 +591,7 @@ struct PetTaskNotice: Identifiable {
         if room == "总控" {
             NSWorkspace.shared.openApplication(at: application, configuration: configuration)
         } else {
-            let directory = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Lankou Workbench/Workspaces").appending(path: room)
+            let directory = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Lankou Community/Workspaces").appending(path: room)
             NSWorkspace.shared.open([directory], withApplicationAt: application, configuration: configuration)
         }
     }
@@ -628,7 +628,7 @@ struct PetTaskNotice: Identifiable {
             .first(where: FileManager.default.isExecutableFile(atPath:))
         guard let node else { throw CocoaError(.fileNoSuchFile) }
         let bundledCodex = home.appending(path: "Desktop/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
-        let data = home.appending(path: "Library/Application Support/Lankou Workbench")
+        let data = home.appending(path: "Library/Application Support/Lankou Community")
         let child = Process()
         child.executableURL = URL(fileURLWithPath: node)
         child.arguments = [script.path]
@@ -637,9 +637,9 @@ struct PetTaskNotice: Identifiable {
         if FileManager.default.isExecutableFile(atPath: bundledCodex.path) {
             env["WORKBENCH_CODEX"] = bundledCodex.path
         }
-        env["WORKBENCH_PORT"] = "4318"
+        env["WORKBENCH_PORT"] = "14381"
         env["WORKBENCH_ACCESS_TOKEN"] = serviceAccessKey
-        env["WORKBENCH_PROJECTS"] = home.appending(path: "Library/Application Support/Lankou Workbench/Workspaces").path
+        env["WORKBENCH_PROJECTS"] = home.appending(path: "Library/Application Support/Lankou Community/Workspaces").path
         env["WORKBENCH_DATA"] = data.path
         env["WORKBENCH_PARENT"] = String(ProcessInfo.processInfo.processIdentifier)
         child.environment = env
@@ -3180,10 +3180,10 @@ struct MainView: View {
                             }
                         }
                     } else if app.mobile?.hasConfig != true {
-                        Text("程序已安装。下一步初始化配置并启动本机消息服务。")
+                        Text("当前未绑定微信。请使用自己的账号扫码。")
                             .font(.callout).foregroundStyle(LankouTheme.muted)
                         HStack {
-                            Button("初始化并启动服务") { Task { await app.mobileAction("api/mobile/setup") } }
+                            Button("配置微信") { Task { await app.mobileAction("api/mobile/weixin-login") } }
                                 .buttonStyle(.borderedProminent)
                             Button("刷新状态") { Task { await app.checkMobile() } }
                         }
@@ -3739,7 +3739,7 @@ struct AgentSettings: View {
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.image, .gif, .movie, .mpeg4Movie, .quickTimeMovie, .html]
         guard panel.runModal() == .OK, let src = panel.url else { return }
-        let appSupport = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Lankou Workbench")
+        let appSupport = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Lankou Community")
         try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
         let ext = src.pathExtension.isEmpty ? "dat" : src.pathExtension.lowercased()
         let dest = appSupport.appending(path: "custom_splash." + ext)
@@ -4198,6 +4198,64 @@ struct AgentSettings: View {
 
 @main struct PersonalWorkbench: App {
     var body: some Scene {
-        WindowGroup { MainView() }.defaultSize(width:1120,height:850)
+        WindowGroup { CommunityLaunch() }.defaultSize(width:1120,height:850)
+    }
+}
+
+private struct CommunityLaunch: View {
+    private static let folder = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Lankou Community")
+    private static let marker = folder.appending(path: "setup.json")
+    @State private var complete = FileManager.default.fileExists(atPath: CommunityLaunch.marker.path)
+    @State private var step = 0
+    @State private var project = ""
+    @State private var cli = false
+    @State private var team = false
+    @State private var history = false
+    @State private var problem = ""
+    private var name: String { project.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private let titles = ["创建工作间","连接大脑","组建团队","开始使用"]
+
+    var body: some View {
+        if complete { MainView() }
+        else {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("LANKOU    /    初始设置     \(step + 1) / 4").font(.headline).foregroundStyle(.blue)
+                ProgressView(value: Double(step+1), total: 4)
+                Text(titles[step]).font(.largeTitle.bold())
+                switch step {
+                case 0:
+                    Text("工作间保存在本机。请填写新项目名称，已有工作台的配置不会被覆盖。")
+                    TextField("例如：我的第一个项目", text: $project).textFieldStyle(.roundedBorder)
+                case 1:
+                    Text("如已安装并登录 Codex CLI，可以使用本机账号。也可以稍后右键大脑，在设置中配置 API。")
+                    Toggle("使用本机 Codex 和员工 CLI", isOn: $cli)
+                case 2:
+                    Text("默认只创建大脑。可在侧栏单独添加员工，API 密钥需要自己填写。")
+                    Toggle("加入五个标准员工模板", isOn: $team)
+                    Toggle("同步本机 Agent 项目、会话摘要和外部定时任务", isOn: $history)
+                default:
+                    Text("工作间 · " + name)
+                    Text("请先右键大脑打开设置，检查模型连接。需要手机通知时，打开「小助理」，按提示安装组件并扫码。未绑定前不会发送消息。")
+                }
+                Text(problem).foregroundStyle(.red)
+                HStack {
+                    if step > 0 { Button("上一步") { step -= 1; problem = "" } }
+                    Spacer()
+                    Button(step == 3 ? "进入工作台" : "下一步") {
+                        guard !name.isEmpty, name != "总控", name.count <= 40, !name.hasSuffix("."),
+                            name.rangeOfCharacter(from: CharacterSet(charactersIn: #"/\:*?"<>|"#).union(.controlCharacters)) == nil
+                        else { problem = "请填写有效的工作间名称"; return }
+                        problem = ""
+                        if step < 3 { step += 1; return }
+                        do {
+                            try FileManager.default.createDirectory(at: Self.folder.appending(path: "Workspaces").appending(path: name), withIntermediateDirectories: true)
+                            let options: [String:Any] = ["name":name,"cli":cli,"history":history,"team":team]
+                            try JSONSerialization.data(withJSONObject: options).write(to: Self.marker, options:.atomic)
+                            complete = true
+                        } catch { problem = error.localizedDescription }
+                    }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                }
+            }.frame(width:460).padding(40).frame(minWidth:680,minHeight:480).controlSize(.large)
+        }
     }
 }

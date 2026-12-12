@@ -22,7 +22,7 @@ done
 xcrun lipo -create "$scratch/PersonalWorkbench-arm64" "$scratch/PersonalWorkbench-x86_64" -output "$bin/PersonalWorkbench"
 xcrun lipo -create "$1" "$2" -output "$bin/node"
 cp "$3" "$resources/Node-LICENSE"
-cp server.mjs Brand/LankouLogo.png Brand/AppIcon.icns Brand/intro.html Brand/PixelOffice*.png \
+cp ../mobile-bridge.mjs ../bridge-runtime.mjs server.mjs Brand/LankouLogo.png Brand/AppIcon.icns Brand/intro.html Brand/PixelOffice*.png \
   Brand/OfficeSprite*.png Brand/ZodiacPet*.png "$resources/"
 cp Brand/Logos/*.png "$resources/Logos/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
@@ -30,12 +30,12 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>PersonalWorkbench</string>
-<key>CFBundleIdentifier</key><string>studio.lankou.native-workbench</string>
+<key>CFBundleIdentifier</key><string>studio.lankou.community</string>
 <key>CFBundleName</key><string>Lankou-工作台</string>
 <key>CFBundleDisplayName</key><string>Lankou-工作台</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>CFBundleShortVersionString</key><string>0.3.1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

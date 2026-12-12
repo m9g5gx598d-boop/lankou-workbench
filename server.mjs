@@ -13,7 +13,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(fileURLToPath(import.meta.url));
-const data = process.env.WORKBENCH_DATA || join(homedir(), '.lankou-workbench');
+const data = process.env.WORKBENCH_DATA || join(homedir(), '.lankou-community');
 const workspaceRoot = process.env.WORKBENCH_PROJECTS || join(data, 'workspaces');
 let nativeCatalog = {};
 let catalogRefresh;
@@ -47,7 +47,9 @@ const codex = process.env.WORKBENCH_CODEX || findCommand('codex');
 const pythonLauncher = process.platform === 'win32' ? findCommand('py') : '';
 const skills = createSkills(pythonLauncher || findCommand(process.platform === 'win32' ? 'python' : 'python3'),Boolean(pythonLauncher));
 const settingsPath = join(data, 'agents.json');
-const brain = { id: 'brain', name: '大脑', kind: 'brain', model: '', endpoint: '', executable: codex };
+const setupPath = join(data,'setup.json');
+let setup = existsSync(setupPath) ? JSON.parse(readFileSync(setupPath,'utf8')) : null;
+const brain = { id: 'brain', name: '大脑', kind: 'brain', model: '', endpoint: '', executable: setup?.cli ? codex : '' };
 const duties = {
   codex: '本机代码、脚本、数据处理、文件检查和技术方案。',
   antigravity: '软件项目分析、代码审阅、开发方案、工程排错。',
@@ -92,17 +94,21 @@ const defaults = [
   { id: 'doubao', name: '豆包', kind: 'api', model: '', endpoint: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions', executable: '', logo: 'doubao' },
   { id: 'workbuddy', name: 'WorkBuddy Code', kind: 'codebuddy', model: '', endpoint: '', executable: findCommand('codebuddy'), logo: 'workbuddy' }
 ];
-let agents = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : defaults;
+let agents = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : initialAgents(setup);
+function initialAgents(options) {
+  return (options?.team ? defaults : [brain]).map(agent=>({...agent,executable:options?.cli ? (['brain','codex'].includes(agent.id)?codex:agent.executable) : ''}));
+}
 if (!agents.some(agent => agent.id === 'brain')) agents.unshift(brain);
 // 已有 agents.json 时只尊重用户的增删与编辑，不再自动补回任何默认员工（仅全新安装使用 defaults）。
-agents = agents.map(agent => ({
+function personalize(list) { return list.map(agent => ({
   ...agent,
   duties: agent.duties ?? duties[agent.id] ?? '',
   delivery: agent.delivery ?? deliveries[agent.id] ?? '',
   persona: agent.persona ?? personas[agent.id] ?? '',
   workflow: agent.workflow ?? (agent.id === 'brain' ? defaultWorkflow : ''),
   routing: agent.routing ?? (agent.id === 'brain' ? defaultRouting : '')
-}));
+})); }
+agents = personalize(agents);
 const agentById = id => agents.find(agent => agent.id === id);
 const ready = agent => agent?.kind === 'api'
   ? Boolean(agent.endpoint && agent.model && agent.apiKey)
@@ -141,7 +147,7 @@ function checkedAgent(body) {
     apiKey: body.clearKey ? '' : String(body.apiKey || '').trim() || old?.apiKey || '' };
 }
 async function getCatalogs() {
-  if (Date.now() >= nextCatalogCheck && !catalogRefresh) {
+  if (setup?.history && Date.now() >= nextCatalogCheck && !catalogRefresh) {
     catalogRefresh = readNativeProjects(process.env.WORKBENCH_NATIVE_HOME || homedir())
       .then(value => { nativeCatalog = value; })
       .catch(() => {})
@@ -154,6 +160,7 @@ async function getCatalogs() {
 let schedulesCache;
 let schedulesTTL = 0;
 function nativeSchedules(force=false) {
+  if (!setup?.history) return [];
   if (force || !schedulesCache || Date.now()>=schedulesTTL) {
     const home=process.env.WORKBENCH_NATIVE_HOME || homedir();
     const codexHome=process.env.WORKBENCH_NATIVE_HOME ? undefined : process.env.CODEX_HOME;
@@ -392,7 +399,7 @@ let origin = '';
 const runFile = promisify(execFile);
 const mobile = createMobileBridge({
   cli: process.env.WORKBENCH_CC_CONNECT || findCommand('cc-connect'),
-  legacyProject: process.env.WORKBENCH_WEIXIN_PROJECT,
+  legacyProject: undefined,
   bundledCli: process.env.WORKBENCH_BUNDLED_CC_CONNECT,
   data, workspaceRoot, codex
 });
@@ -444,6 +451,26 @@ const server = createServer(async (req, res) => {
   const expected = Buffer.from(key);
   if (token.length !== expected.length || !timingSafeEqual(token, expected)) return json({}, 403);
   if (req.headers.origin && req.headers.origin !== origin) return json({}, 403);
+  if (req.method === 'GET' && req.url === '/api/setup') return json({complete:Boolean(setup),cliAvailable:Boolean(codex)});
+  if (req.method === 'POST' && req.url === '/api/setup') {
+    try {
+      let raw='';
+      for await (const part of req) { raw+=part; if(raw.length>2048) return json({},413); }
+      if(setup) return json({error:'已完成初始化'},409);
+      const options=JSON.parse(raw);
+      const name=String(options.name||'').trim();
+      if(!name || name==='总控' || !validRoom(name)) throw Error('请填写有效的工作间名称');
+      const choices={history:options.history===true,team:options.team===true,cli:options.cli===true};
+      mkdirSync(join(workspaceRoot,name),{recursive:true,mode:0o700});
+      const next=personalize(initialAgents(choices));
+      for(const [path,value] of [[projectsPath,[name]],[settingsPath,next],[setupPath,choices]]) {
+        writeFileSync(path+'.tmp',JSON.stringify(value),{mode:0o600});
+        renameSync(path+'.tmp',path);
+      }
+      setup=choices; agents=next; projects=[name];
+      return json({complete:true});
+    } catch(error) {return json({error:error.message},400);}
+  }
   if (req.method === 'GET' && req.url === '/api/state') return json({ projects, tasks, agents: publicAgents(), catalogs: await getCatalogs(), automations: await visibleSchedules() });
   if (req.method === 'GET' && req.url === '/api/skills') return json(await skills.status());
   if (req.method === 'GET' && req.url === '/api/files') return json(await projectFiles());

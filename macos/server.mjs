@@ -1,3 +1,4 @@
+import { createMobileBridge } from './mobile-bridge.mjs';
 import { createServer } from 'node:http';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -8,12 +9,15 @@ import { dirname, join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(fileURLToPath(import.meta.url));
-const defaultProjects = [];
+
 const workspaceRoot = process.env.WORKBENCH_PROJECTS || dirname(dirname(root));
 const port = Number(process.env.WORKBENCH_PORT || 4317);
 const data = process.env.WORKBENCH_DATA || join(root, '.local');
 mkdirSync(data, { recursive: true, mode: 0o700 });
 mkdirSync(workspaceRoot, { recursive: true, mode: 0o700 });
+const setupPath = join(data,'setup.json');
+const setup = existsSync(setupPath) ? JSON.parse(readFileSync(setupPath,'utf8')) : {};
+const defaultProjects = setup.name ? [setup.name] : [];
 const projectsPath = join(data, 'projects.json');
 let projects = existsSync(projectsPath) ? JSON.parse(readFileSync(projectsPath, 'utf8')) : defaultProjects;
 function persistProjects() {
@@ -29,7 +33,7 @@ function persistLocalAutos() {
 const ledger = join(data, 'tasks.json');
 const tasks = existsSync(ledger) ? JSON.parse(readFileSync(ledger, 'utf8')) : [];
 const bundledCodex = join(process.env.HOME || '', 'Desktop/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex');
-const codex = process.env.WORKBENCH_CODEX || (existsSync(bundledCodex) ? bundledCodex : 'codex');
+const codex = [process.env.WORKBENCH_CODEX,bundledCodex,...(process.env.PATH||'').split(':').map(dir=>join(dir,'codex'))].find(p=>p && existsSync(p)) || '';
 const settingsPath = join(data, 'agents.json');
 const brain = { id: 'brain', name: '大脑', kind: 'brain', model: '', endpoint: '', executable: codex };
 const duties = {
@@ -76,7 +80,9 @@ const defaults = [
   { id: 'doubao', name: '豆包', kind: 'api', model: '', endpoint: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions', executable: '', logo: 'doubao' },
   { id: 'workbuddy', name: 'WorkBuddy Code', kind: 'codebuddy', model: '', endpoint: '', executable: join(process.env.HOME, '.local/bin/codebuddy'), logo: 'workbuddy' }
 ];
-let agents = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : defaults;
+let agents = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : (setup.team ? defaults : [brain]).map(agent => ({
+  ...agent, executable:setup.cli ? agent.executable : ''
+}));
 if (!agents.some(agent => agent.id === 'brain')) agents.unshift(brain);
 // 已有 agents.json 时只尊重用户的增删与编辑，不再自动补回任何默认员工（仅全新安装使用 defaults）。
 agents = agents.map(agent => ({
@@ -105,7 +111,7 @@ function checkedAgent(body) {
   if (!['api', 'codex', 'agy', 'codebuddy', 'brain', 'cli', 'claude-cli', 'gemini-cli'].includes(kind)) throw Error('请选择有效接入方式。');
   const name = String(body.name || '').trim();
   const model = String(body.model || '').trim();
-  const executable = kind === 'brain' ? codex : String(body.executable || '').trim();
+  const executable = String(body.executable || (kind === 'brain' ? codex : '')).trim();
   const description = String(body.duties || '').trim();
   const delivery = String(body.delivery ?? old?.delivery ?? '').trim();
   const persona = String(body.persona ?? old?.persona ?? '').trim();
@@ -191,7 +197,7 @@ function cliRun(agent, task, input) {
 function execute(agent, task, prompt) {
   if (!ready(agent)) throw Error('请先在设置中完成 Agent 配置。');
   if (agent.kind === 'api') return apiRun(agent, prompt, task.model, task.effort);
-  if (agent.kind === 'codex' || agent.kind === 'brain') return codexExec(task, prompt, agent.kind === 'brain' ? codex : agent.executable);
+  if (agent.kind === 'codex' || agent.kind === 'brain') return codexExec(task, prompt, agent.executable);
   return cliRun(agent, task, prompt);
 }
 const queue = [];
@@ -348,51 +354,15 @@ function resolveBridgeCli() {
   }
   return candidates[0];
 }
-const ccConfigDir = join(process.env.HOME, '.cc-connect');
-const ccConfigPath = join(ccConfigDir, 'config.toml');
-const weixinQrPath = join(data, 'weixin-qr.png');
-let weixinLoginChild = null;
-let mobileNotifyEnabled = false;
-
-function resolveBridgeProject() {
-  if (!existsSync(ccConfigPath)) return 'lankou-workbench';
-  try {
-    const text = readFileSync(ccConfigPath, 'utf8');
-    const m = text.match(/\[\[projects\]\][\s\S]*?name\s*=\s*"([^"]+)"/);
-    return m ? m[1] : 'lankou-workbench';
-  } catch { return 'lankou-workbench'; }
+const bridge = createMobileBridge({cli:existsSync(resolveBridgeCli()) ? resolveBridgeCli() : '',data,workspaceRoot,codex});
+function mobileStatus() {
+  const state = bridge.status();
+  return {installed:state.available,hasConfig:state.bound,running:state.running,session:state.bound,
+    projectName:state.projectName,notifyEnabled:state.notifyEnabled};
 }
-
-async function mobileStatus() {
-  const bridgeCli = resolveBridgeCli();
-  const hasConfig = existsSync(ccConfigPath);
-  const projectName = resolveBridgeProject();
-  if (!existsSync(bridgeCli)) return { installed: false, hasConfig, running: false, session: false, projectName, notifyEnabled: mobileNotifyEnabled };
-  try {
-    const [daemon, sessions] = await Promise.all([
-      runFile(bridgeCli, ['daemon','status'], { timeout: 5000 }).catch(() => ({ stdout: '' })),
-      runFile(bridgeCli, ['sessions','list'], { timeout: 5000 }).catch(() => ({ stdout: '' }))
-    ]);
-    return {
-      installed: true,
-      hasConfig,
-      running: /Status:\s+Running/.test(daemon.stdout),
-      session: Boolean(sessions.stdout.trim()) && !/No sessions found/.test(sessions.stdout),
-      projectName,
-      notifyEnabled: mobileNotifyEnabled
-    };
-  } catch { return { installed: true, hasConfig, running: false, session: false, projectName, notifyEnabled: mobileNotifyEnabled }; }
-}
-
-async function notifyWeixin(text) {
-  const bridgeCli = resolveBridgeCli();
-  if (!mobileNotifyEnabled || !existsSync(bridgeCli)) return;
-  try {
-    const status = await mobileStatus();
-    if (!status.running || !status.session) return;
-    await runFile(bridgeCli, ['send', '--project', status.projectName, '--message', text.slice(0, 1200)], { timeout: 10000 });
-  } catch {}
-}
+const notifyWeixin = message => bridge.notify(message);
+process.on('exit',()=>bridge.stop());
+process.on('SIGTERM',()=>process.exit(0));
 
 // Directory scans can wait on macOS permissions. Keep live task state responsive while they run.
 function cachedSnapshot() {
@@ -429,9 +399,9 @@ const server = createServer(async (req, res) => {
   if (token.length !== expected.length || !timingSafeEqual(token, expected)) return json({}, 403);
   if (req.method === 'GET' && req.url === '/api/mobile') return json(await mobileStatus());
   if (req.method === 'GET' && req.url.startsWith('/api/mobile/qr')) {
-    if (!existsSync(weixinQrPath)) return json({ error: '二维码尚未生成' }, 404);
+    const image=bridge.qr(); if (!image) return json({ error: '二维码尚未生成' }, 404);
     res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
-    return res.end(readFileSync(weixinQrPath));
+    return res.end(image);
   }
   if (req.method === 'POST' && req.url === '/api/mobile/install') {
     if (req.headers.origin && ![origin, 'http://localhost:' + port].includes(req.headers.origin)) return json({}, 403);
@@ -453,103 +423,26 @@ const server = createServer(async (req, res) => {
       return json({ error: error.message || '安装失败' }, 500);
     }
   }
-  if (req.method === 'POST' && req.url === '/api/mobile/setup') {
-    if (req.headers.origin && ![origin, 'http://localhost:' + port].includes(req.headers.origin)) return json({}, 403);
-    const bridgeCli = resolveBridgeCli();
-    if (!existsSync(bridgeCli)) {
-      return json({ error: '尚未安装 cc-connect，请先点击「一键安装 cc-connect」。' }, 404);
-    }
+  if (req.method === 'POST' && req.url.startsWith('/api/mobile/')) {
+    if (req.headers.origin && req.headers.origin !== origin) return json({},403);
     try {
-      mkdirSync(ccConfigDir, { recursive: true, mode: 0o700 });
-      if (!existsSync(ccConfigPath)) {
-        const defaultToml = [
-          'language = "zh"',
-          '',
-          '[[projects]]',
-          'name = "lankou-workbench"',
-          '',
-          '[projects.agent]',
-          'type = "codex"',
-          '',
-          '[projects.agent.options]',
-          `work_dir = ${JSON.stringify(workspaceRoot)}`,
-          'mode = "suggest"',
-          `cmd = ${JSON.stringify(codex)}`,
-          '',
-          '[[projects.platforms]]',
-          'type = "weixin"',
-          ''
-        ].join('\n');
-        writeFileSync(ccConfigPath, defaultToml, { mode: 0o600 });
+      if(req.url === '/api/mobile/weixin-login') {
+        const state=bridge.begin();
+        if(state.problem) return json({error:state.problem},400);
+        const deadline=Date.now()+14000;
+        while(Date.now()<deadline && bridge.status().linking && !bridge.qr()) await new Promise(r=>setTimeout(r,200));
+        if(bridge.qr()) return json({hasQr:true,reply:'请用手机微信扫码确认。'});
+        return json({error:bridge.status().problem || '暂未获取二维码，请重试。'},502);
       }
-      const st = await mobileStatus();
-      if (!st.running) {
-        await runFile(bridgeCli, ['daemon', 'install'], { timeout: 15000 }).catch(() =>
-          runFile(bridgeCli, ['daemon', 'start'], { timeout: 10000 })
-        );
+      if(req.url === '/api/mobile/notify') {
+        let body=''; for await (const part of req) body+=part;
+        return json(bridge.setNotifications(Boolean(JSON.parse(body).enabled)));
       }
-      return json({ status: await mobileStatus(), reply: 'cc-connect 配置与后台服务已就绪。如果尚未绑定微信，请点击「微信扫码绑定」。' });
-    } catch (error) {
-      return json({ error: error.message || '初始化 cc-connect 失败' }, 500);
-    }
-  }
-  if (req.method === 'POST' && req.url === '/api/mobile/weixin-login') {
-    if (req.headers.origin && ![origin, 'http://localhost:' + port].includes(req.headers.origin)) return json({}, 403);
-    const bridgeCli = resolveBridgeCli();
-    if (!existsSync(bridgeCli)) return json({ error: '尚未安装 cc-connect' }, 404);
-    try {
-      if (weixinLoginChild) {
-        try { weixinLoginChild.kill('SIGTERM'); } catch {}
-        weixinLoginChild = null;
+      if(req.url === '/api/mobile/test') {
+        await bridge.send('【Lankou-工作台】手机连接测试');
+        return json({reply:'已提交，请在微信查看。'});
       }
-      try { if (existsSync(weixinQrPath)) writeFileSync(weixinQrPath, ''); } catch {}
-      const projectName = resolveBridgeProject();
-      const child = spawn(bridgeCli, ['weixin', 'new', '--project', projectName, '--qr-image', weixinQrPath], {
-        stdio: ['ignore', 'pipe', 'pipe']
-      });
-      weixinLoginChild = child;
-      let logText = '';
-      child.stdout.on('data', d => { logText += d.toString(); });
-      child.stderr.on('data', d => { logText += d.toString(); });
-      child.on('close', code => {
-        if (weixinLoginChild === child) weixinLoginChild = null;
-        if (code === 0) {
-          runFile(bridgeCli, ['daemon', 'restart'], { timeout: 10000 }).catch(() => {});
-        }
-      });
-
-      const deadline = Date.now() + 9000;
-      while (Date.now() < deadline) {
-        if (existsSync(weixinQrPath) && statSync(weixinQrPath).size > 100) {
-          return json({ hasQr: true, reply: '请使用手机微信扫描下方二维码完成绑定。' });
-        }
-        if (child.exitCode !== null) break;
-        await new Promise(r => setTimeout(r, 200));
-      }
-      return json({ error: logText.trim().slice(0, 240) || '未能生成微信二维码，请检查网络后重试。' }, 502);
-    } catch (error) {
-      return json({ error: error.message || '生成二维码失败' }, 500);
-    }
-  }
-  if (req.method === 'POST' && req.url === '/api/mobile/notify') {
-    if (req.headers.origin && ![origin, 'http://localhost:' + port].includes(req.headers.origin)) return json({}, 403);
-    let body = '';
-    for await (const part of req) body += part;
-    try {
-      const parsed = JSON.parse(body || '{}');
-      mobileNotifyEnabled = Boolean(parsed.enabled);
-      return json({ notifyEnabled: mobileNotifyEnabled });
-    } catch { return json({ error: '参数错误' }, 400); }
-  }
-  if (req.method === 'POST' && req.url === '/api/mobile/test') {
-    if (req.headers.origin && ![origin, 'http://localhost:' + port].includes(req.headers.origin)) return json({}, 403);
-    const bridgeCli = resolveBridgeCli();
-    const status = await mobileStatus();
-    if (!status.running || !status.session) return json({ error: '微信桥接未就绪，或微信机器人尚未收到第一条消息。' }, 409);
-    try {
-      await runFile(bridgeCli, ['send','--project', status.projectName,'--message','【Lankou-工作台】这是一条手机连接测试消息。'], { timeout: 10000 });
-      return json({ reply: '已提交到微信桥接，请在手机微信查看。' });
-    } catch { return json({ error: '未能提交消息，请检查 cc-connect 中的微信会话。' }, 502); }
+    } catch { return json({error:'请检查本机微信组件与绑定状态。'},400); }
   }
 async function querySqliteJson(dbPath, sql) {
   if (!existsSync(dbPath)) return [];
@@ -577,7 +470,7 @@ async function buildCatalogs() {
     if (agent.id === 'brain') continue;
     const map = new Map();
 
-    if (agent.kind === 'agy') {
+    if (setup.history && agent.kind === 'agy') {
       const agyDb = join(home, '.gemini/antigravity/conversation_summaries.db');
       const rows = await querySqliteJson(agyDb,
         "SELECT conversation_id, title, preview, workspace_uris, last_modified_time FROM conversation_summaries WHERE killed = 0 ORDER BY last_modified_time DESC LIMIT 80;"
@@ -601,7 +494,7 @@ async function buildCatalogs() {
           source: 'antigravity'
         });
       }
-    } else if (agent.kind === 'codex') {
+    } else if (setup.history && agent.kind === 'codex') {
       const codexDb = join(home, '.codex/state_5.sqlite');
       const rows = await querySqliteJson(codexDb,
         "SELECT id, cwd, title, updated_at FROM threads WHERE cwd NOT LIKE '/private/var/folders%' AND title != '' AND title NOT LIKE 'Guardian review%' AND title NOT LIKE '你是大脑%' AND title NOT LIKE '这是连接测试%' ORDER BY updated_at DESC LIMIT 80;"
@@ -621,7 +514,7 @@ async function buildCatalogs() {
       for (const proj of projects) {
         if (!map.has(proj)) addCatalogItem(map, proj, join(workspaceRoot, proj), { id: 'empty:' + proj, title: '', preview: '', status: '', updated: '', source: 'placeholder' });
       }
-    } else if (agent.kind === 'codebuddy') {
+    } else if (setup.history && agent.kind === 'codebuddy') {
       const cbRoot = join(home, '.codebuddy/projects');
       if (existsSync(cbRoot)) {
         try {
@@ -716,6 +609,7 @@ function parseTomlField(text, key) {
 }
 
 async function readAutomations() {
+  if (!setup.history) return localAutos.map(item=>({...item,source:'工作台定时'}));
   const list = [];
   const home = process.env.HOME || '';
   const codexAutoDir = join(home, '.codex/automations');
@@ -804,7 +698,7 @@ async function collectAgentFiles() {
 
   // 2) Scan top-level files in workbench projects and assign latest agent for that project
   const scanDirs = [
-    { name: '个人工作台', dir: root },
+
     ...projects.map(p => ({ name: p, dir: join(workspaceRoot, p) }))
   ];
   for (const { name, dir } of scanDirs) {
@@ -842,7 +736,7 @@ async function buildAgentModels() {
   let codexModels = ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-5.6-sol'];
   try {
     const cachePath = join(home, '.codex/models_cache.json');
-    if (existsSync(cachePath)) {
+    if (setup.cli && existsSync(cachePath)) {
       const parsed = JSON.parse(await readFile(cachePath, 'utf8'));
       const list = Array.isArray(parsed?.models) ? parsed.models : [];
       const slugs = list.map(m => m?.slug || m?.id).filter(Boolean).slice(0, 12);
@@ -919,14 +813,14 @@ async function buildAgentModels() {
         }
         let syncNote = '已在本地创建目录并加入工作台。';
         const targetAgent = agentById(targetAgentId);
-        if (targetAgent?.kind === 'codebuddy') {
+        if (setup.history && targetAgent?.kind === 'codebuddy') {
           const cbDir = join(process.env.HOME || '', '.codebuddy/projects', dir.replace(/^\//, '').replace(/\//g, '-'));
           mkdirSync(cbDir, { recursive: true });
           syncNote = '已同步创建 WorkBuddy 项目目录。';
-        } else if (targetAgent?.kind === 'agy') {
+        } else if (setup.history && targetAgent?.kind === 'agy') {
           execFile('open', ['-a', '/Applications/Antigravity.app', dir], () => {});
           syncNote = '已用 Antigravity 打开该目录以完成工作区同步。';
-        } else if (targetAgent?.kind === 'codex') {
+        } else if (setup.history && targetAgent?.kind === 'codex') {
           syncNote = '已创建目录；在该项目下发送第一条任务后将自动写入 Codex 会话记录。';
         }
         return json({ projects, syncNote });

@@ -86,6 +86,13 @@ test('desktop API can configure agents, dispatch tasks, and list workspace files
   assert.equal((await request('/api/mobile/qr?attempt=test')).status,404);
   assert.equal((await request('/api/projects',{name:'..'})).status,400);
   assert.equal((await request('/api/projects',{name:'NUL'})).status,400);
+  const clean=await call('/api/state');
+  assert.deepEqual(clean.projects,[]);
+  assert.deepEqual(clean.automations,[]);
+  assert.deepEqual(clean.agents.map(a=>[a.id,a.ready]),[['brain',false]]);
+  assert.equal((await request('/api/setup',{name:'..'})).status,400);
+  await call('/api/setup',{name:'演示',history:true,team:true});
+  assert.equal((await request('/api/setup',{name:'覆盖'})).status,409);
   await call('/api/projects',{name:'演示'});
   const catalog = (await call('/api/state')).catalogs;
   assert.equal(catalog.codex.find(room=>!room.local).items[0].title,'Codex 项目历史');

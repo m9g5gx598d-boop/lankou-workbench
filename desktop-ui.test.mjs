@@ -100,6 +100,18 @@ try {
   assert.equal(await evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches"),false);
   const api=async (path, value) => evaluate(`fetch(${JSON.stringify(path)}, {method:'POST',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify(value))}}).then(r=>r.json())`);
   await check(()=>evaluate("Boolean(document.querySelector('#enter')?.onclick)"),'renderer boot');
+  await check(()=>evaluate("Boolean(document.querySelector('#setup[open] input'))"),'first launch');
+  await evaluate("document.querySelector('#setup input').value='演示'; document.querySelector('#setup .primary').click();true");
+  await check(()=>evaluate("Boolean(document.querySelector('#setup [name=cli]'))"),'account consent');
+  assert.equal(await evaluate("document.querySelector('#setup [name=cli]').checked"),false);
+  await evaluate("document.querySelector('#setup .primary').click();true");
+  await check(()=>evaluate("Boolean(document.querySelector('#setup [name=team]'))"),'team consent');
+  assert.equal(await evaluate("document.querySelector('#setup [name=history]').checked"),false);
+  await evaluate("document.querySelectorAll('#setup input').forEach(item=>item.click());document.querySelector('#setup .primary').click();true");
+  await check(()=>evaluate("document.querySelector('#setup .primary')?.textContent==='进入工作台'"),'summary');
+  await evaluate("document.querySelector('#setup .primary').click();true");
+  await check(()=>evaluate("!document.querySelector('#setup')"),'wizard finished');
+  await evaluate("window.workbenchPet.configure({enabled:true,animal:'dog'});true");
   await check(async()=> (await (await fetch('http://127.0.0.1:'+port+'/json/list')).json())
     .some(tab=>tab.url.endsWith('/pet.html')), 'desktop pet appears');
   await evaluate("window.workbenchPet.configure({enabled:false,animal:'dog'}); true");
