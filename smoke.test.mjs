@@ -72,6 +72,7 @@ test('desktop API can configure agents, dispatch tasks, and list workspace files
   assert.equal((await request('/api/state',undefined,{origin:'https://example.com'})).status,403);
   assert.equal((await request('/')).status,200);
   assert.equal((await request('/renderer.js')).status,200);
+  assert.ok((await call('/api/skills')).featured.some(item=>item.name==='pdf'));
   assert.match((await request('/office-motion.mjs')).headers.get('content-type'), /javascript/);
   assert.equal((await request('/assets/OfficeSprite-Reserve0-3.png')).status,200);
   assert.equal((await fetch(base+'/api/mobile/qr?attempt=test')).status,403);

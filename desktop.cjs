@@ -1,3 +1,4 @@
+const { connectDesktopPet, petPreload } = require('./desktop-pet.cjs');
 const { app, BrowserWindow, session, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
@@ -42,6 +43,7 @@ app.whenReady().then(async () => {
   isolated.setPermissionRequestHandler((_contents, permission, callback, details) => {
     callback(permission === 'notifications' && new URL(details.requestingUrl).origin === origin);
   });
+  let mainWindow;
   function createWindow() {
     const windowsTitleBar = process.platform === 'win32' ? {
       titleBarStyle:'hidden',
@@ -52,24 +54,27 @@ app.whenReady().then(async () => {
       ...windowsTitleBar,
       width: 1200, height: 840, minWidth: 850, minHeight: 640, backgroundColor: '#0b1020',
       icon: join(app.getAppPath(), 'assets', 'LankouLogo.png'),
-      webPreferences: { session: isolated, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false }
+      webPreferences: { session: isolated, contextIsolation: true, nodeIntegration: false, sandbox: true, preload:petPreload, backgroundThrottling: false }
     });
     win.webContents.on('will-navigate', (event, url) => {
       if (new URL(url).origin !== origin) event.preventDefault();
     });
     win.webContents.setWindowOpenHandler(({ url }) => {
       const target = new URL(url);
-      if (target.origin === 'https://github.com' && ['/search', '/chenhg5/cc-connect'].includes(target.pathname)) {
+      if (target.origin === 'https://github.com' && (target.pathname === '/search' || /^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/blob\/.+)?$/.test(target.pathname))) {
         void shell.openExternal(target.href);
       }
       return { action: 'deny' };
     });
+    mainWindow = win;
+    connectDesktopPet({mainWindow,origin,session:isolated,preload:petPreload});
+    win.on('closed',()=>{mainWindow=undefined;});
     void win.loadURL(origin);
   }
   createWindow();
-  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
+  app.on('activate', () => { if (!mainWindow) createWindow(); });
   app.on('second-instance', () => {
-    const win = BrowserWindow.getAllWindows()[0];
+    const win = mainWindow;
     if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
   });
 }).catch(error => {

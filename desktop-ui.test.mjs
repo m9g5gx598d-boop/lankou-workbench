@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -18,6 +19,14 @@ const check = async (fn, description, timeout=10000) => {
   throw Error('Timed out: ' + description);
 };
 const root=await mkdtemp(join(tmpdir(),'lankou-parity-ui-'));
+const codexProfile=join(root,'.codex');
+const nativeFolder=join(root,'验收原生项目');
+await mkdir(codexProfile);
+await mkdir(nativeFolder);
+const history=new DatabaseSync(join(codexProfile,'state_5.sqlite'));
+history.exec('CREATE TABLE threads (id TEXT, cwd TEXT, title TEXT, updated_at INTEGER)');
+history.prepare('INSERT INTO threads VALUES (?,?,?,?)').run('local-test',nativeFolder,'验收原生会话',1700000000);
+history.close();
 let workerId;
 const workerTimers = new Set();
 const mock=createServer(async (req,res)=>{
@@ -51,7 +60,7 @@ try {
     (await readFile(join(root,'DevToolsActivePort'),'utf8').catch(() => '')).split(/\r?\n/)[0], 'DevTools port',25000);
   const tab=await check(async()=>{
     const tabs=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
-    return tabs.find(t=>t.type==='page' && t.url.startsWith('http://127.0.0.1:'));
+    return tabs.find(t=>t.type==='page' && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(t.url));
   },'workbench window',25000);
   ws=new WebSocket(tab.webSocketDebuggerUrl);
   await once(ws,'open');
@@ -91,6 +100,10 @@ try {
   assert.equal(await evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches"),false);
   const api=async (path, value) => evaluate(`fetch(${JSON.stringify(path)}, {method:'POST',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify(value))}}).then(r=>r.json())`);
   await check(()=>evaluate("Boolean(document.querySelector('#enter')?.onclick)"),'renderer boot');
+  await check(async()=> (await (await fetch('http://127.0.0.1:'+port+'/json/list')).json())
+    .some(tab=>tab.url.endsWith('/pet.html')), 'desktop pet appears');
+  await evaluate("window.workbenchPet.configure({enabled:false,animal:'dog'}); true");
+  console.log('Desktop zodiac pet opened in its own window.');
   await evaluate("document.querySelector('#enter').click(); document.querySelector('[data-page=mobile]').click(); true");
   await check(()=>evaluate("document.querySelector('#page .primary')?.textContent==='配置微信'"),'WeChat configuration button');
   await evaluate("document.querySelector('#page .primary').click(); true");
@@ -98,6 +111,12 @@ try {
   await check(()=>evaluate("Boolean(document.querySelector('.weixin-qr:not([hidden])')?.naturalWidth)"),'real QR in dialog',60000);
   await evaluate("document.querySelector('#dialog-close').click(); true");
   console.log('Desktop UI shows official WeChat QR under 配置微信.');
+  await evaluate("document.querySelector('[data-page=skills]').click(); true");
+  await check(()=>evaluate("document.querySelector('.skill-results')?.textContent.includes('PDF 文档')"),'skills default recommendations');
+  await evaluate("document.querySelector('.skill-card').click(); true");
+  await check(()=>evaluate("document.querySelector('.skill-detail')?.textContent.match(/^---/m)?.[0]"),'real GitHub SKILL.md is shown in the app',25000);
+  await evaluate("document.querySelector('#dialog-close').click(); true");
+  console.log('Skill center lists recommendations and previews a real GitHub SKILL.md.');
   const endpoint='http://127.0.0.1:'+mock.address().port+'/chat/completions';
   await api('/api/projects',{name:'演示'});
   await api('/api/agents',{id:'brain',name:'大脑',kind:'api',endpoint,apiKey:'test-key',model:'brain'});
@@ -109,8 +128,11 @@ try {
   const employee = "[...document.querySelectorAll('#agents-nav button')].find(item=>item.textContent.includes('验收员工'))";
   await rightClick(employee);
   await check(()=>evaluate("document.querySelector('.context-menu')?.textContent.includes('设置…删除…')"),'agent right-click commands');
-  await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})); [...document.querySelectorAll('#agents-nav button')].find(item=>item.textContent.includes('验收员工')).click(); true`);
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})); [...document.querySelectorAll('#agents-nav button')].find(item=>item.textContent.trim()==='Codex').click(); true");
+  await check(()=>evaluate("document.querySelector('#projects').textContent.includes('验收原生项目') && document.querySelector('#projects').textContent.includes('验收原生会话')"),'automatic native Codex projects and sessions');
+  await evaluate(`[...document.querySelectorAll('#agents-nav button')].find(item=>item.textContent.includes('验收员工')).click(); true`);
   await check(()=>evaluate("document.querySelector('#projects-heading').textContent.includes('验收员工 · 项目与任务')"),'projects follow selected agent');
+  assert.equal(await evaluate("document.querySelector('#projects').textContent.includes('验收原生会话')"),false);
   await evaluate("document.querySelector('.project-row').scrollIntoView({block:'center'}); true");
   await rightClick("document.querySelector('.project-row > button:last-child')");
   await check(()=>evaluate("document.querySelector('.context-menu')?.textContent.includes('打开本地文件夹删除工作间')"),'project right-click commands');

@@ -1,3 +1,4 @@
+import { createSkills } from './skills.mjs';
 import { projectCatalogs, readNativeProjects } from './native-projects.mjs';
 import { createMobileBridge } from './mobile-bridge.mjs';
 import { createServer } from 'node:http';
@@ -42,6 +43,8 @@ function findCommand(name) {
 }
 
 const codex = process.env.WORKBENCH_CODEX || findCommand('codex');
+const pythonLauncher = process.platform === 'win32' ? findCommand('py') : '';
+const skills = createSkills(pythonLauncher || findCommand(process.platform === 'win32' ? 'python' : 'python3'),Boolean(pythonLauncher));
 const settingsPath = join(data, 'agents.json');
 const brain = { id: 'brain', name: '大脑', kind: 'brain', model: '', endpoint: '', executable: codex };
 const duties = {
@@ -425,6 +428,7 @@ const server = createServer(async (req, res) => {
   if (token.length !== expected.length || !timingSafeEqual(token, expected)) return json({}, 403);
   if (req.headers.origin && req.headers.origin !== origin) return json({}, 403);
   if (req.method === 'GET' && req.url === '/api/state') return json({ projects, tasks, agents: publicAgents(), catalogs: await getCatalogs(), automations: localAutos });
+  if (req.method === 'GET' && req.url === '/api/skills') return json(await skills.status());
   if (req.method === 'GET' && req.url === '/api/files') return json(await projectFiles());
   if (req.method === 'GET' && req.url === '/api/mobile') return json(mobile.status());
   if (req.method === 'GET' && req.url.startsWith('/api/mobile/qr?')) {
@@ -449,7 +453,7 @@ const server = createServer(async (req, res) => {
         : '微信配置暂时无法完成，请重试。' }, 502);
     }
   }
-  if (req.method === 'GET' && /^(?:\/|\/(?:renderer\.js|office-motion\.mjs|style\.css)|\/assets\/(?:(?:logos\/)?[A-Za-z0-9-]+\.png|intro\.html))$/.test(req.url)) {
+  if (req.method === 'GET' && /^(?:\/|\/(?:renderer\.js|office-motion\.mjs|style\.css|pet\.(?:html|js|css))|\/assets\/(?:(?:logos\/)?[A-Za-z0-9-]+\.png|intro\.html))$/.test(req.url)) {
     const name = req.url === '/' ? '/index.html' : req.url;
     const path = /^\/assets\/OfficeSprite-Reserve[0-3]-\d+\.png$/.test(name)
       ? join(root,'macos','Brand',name.slice('/assets/'.length)) : join(root,name.slice(1));
@@ -463,7 +467,7 @@ const server = createServer(async (req, res) => {
     });
     return res.end(content);
   }
-  if (req.method === 'POST' && ['/api/tasks','/api/tasks/cancel','/api/tasks/retry','/api/projects','/api/projects/delete','/api/projects/open','/api/files/open','/api/automations','/api/automations/toggle','/api/automations/run','/api/agents','/api/agents/test','/api/agents/delete'].includes(req.url)) {
+  if (req.method === 'POST' && ['/api/tasks','/api/tasks/cancel','/api/tasks/retry','/api/projects','/api/projects/delete','/api/projects/open','/api/files/open','/api/automations','/api/automations/toggle','/api/automations/run','/api/agents','/api/agents/test','/api/agents/delete','/api/skills/search','/api/skills/repository','/api/skills/detail','/api/skills/prepare','/api/skills/confirm'].includes(req.url)) {
     const allowedOrigins = [origin, 'http://localhost:' + port];
     if (req.headers.origin && !allowedOrigins.includes(req.headers.origin)) return json({}, 403);
     try {
@@ -473,6 +477,11 @@ const server = createServer(async (req, res) => {
         if (body.length > 40000) return json({ error: '内容过长' }, 413);
       }
       const parsed = JSON.parse(body);
+      if (req.url === '/api/skills/search') return json(await skills.search(parsed.q));
+      if (req.url === '/api/skills/repository') return json(await skills.repository(parsed.repo));
+      if (req.url === '/api/skills/detail') return json(await skills.detail(parsed));
+      if (req.url === '/api/skills/prepare') return json(await skills.prepare(parsed));
+      if (req.url === '/api/skills/confirm') return json(await skills.confirm(parsed.id));
       if (req.url === '/api/projects') {
         const name = String(parsed.name || '').trim();
         if (!name || name === '总控' || !validRoom(name)) return json({ error: '请输入有效的工作间名称。' }, 400);

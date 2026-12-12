@@ -42,6 +42,20 @@ let petEnabled = localStorage.getItem('petEnabled') !== 'false';
 let alertsEnabled = localStorage.getItem('alertsEnabled') === 'true';
 let appearance = localStorage.getItem('theme') || 'dark';
 
+function syncDesktopPet() {
+  window.workbenchPet?.configure({
+    enabled:petEnabled, animal:pet, name:localStorage.getItem('petName') || '小蓝',
+    size:Number(localStorage.getItem('petSize') || 88),
+    bubble:localStorage.getItem('petBubble') !== 'false',
+    bubbleText:localStorage.getItem('petBubbleText') || ''
+  });
+}
+window.workbenchPet?.changed(enabled=>{
+  petEnabled=enabled;
+  localStorage.setItem('petEnabled',String(enabled));
+  if (page==='office') {officeScene=undefined;renderOffice();}
+});
+
 function element(tag, value, className) {
   const item = document.createElement(tag);
   if (value != null) item.textContent = value;
@@ -779,21 +793,101 @@ async function renderFiles() {
   view.replaceChildren(picker,list);
   draw();
 }
-function renderSkills() {
-  const form = element('form');
-  const query = field(form,'搜索主题',input('search'));
-  query.placeholder = '例如：设计审查、项目复盘';
-  const submit = element('button','在 GitHub 搜索','primary');
-  submit.type = 'submit';
+async function renderSkills() {
+  const form=element('form',null,'skill-search');
+  const query=field(form,'GitHub 技能搜索',input('search'));
+  query.placeholder='输入技能关键词、仓库名或 GitHub 链接';
+  const submit=element('button','搜索','primary');
+  submit.type='submit';
   form.append(submit);
-  form.onsubmit = event => {
+  const feedback=element('p','','muted');
+  feedback.setAttribute('role','status');
+  const results=element('section',null,'skill-results');
+  const installed=element('section',null,'installed-skills');
+  view.replaceChildren(form,feedback,results,installed);
+  let status=await api('/api/skills');
+  if (!form.isConnected) return;
+
+  async function openSkill(skill) {
+    const body=element('pre','正在从 GitHub 读取技能说明…','skill-detail');
+    const guide=element('a','在 GitHub 查看原文');
+    const directory=skill.path==='.' ? [] : skill.path.split('/');
+    guide.href='https://github.com/'+skill.repo+'/blob/'+[skill.ref,...directory,'SKILL.md'].map(encodeURIComponent).join('/');
+    guide.target='_blank';
+    guide.rel='noopener';
+    const actions=element('div',null,'row');
+    const install=button('安装技能',async()=>{
+      install.disabled=true;
+      try {
+        const result=await api('/api/skills/prepare',skill);
+        if (result.warning) {
+          modal('检查安装提示',element('pre',result.warning,'skill-detail'),button('确认安装',async()=>{
+            await api('/api/skills/confirm',{id:result.id});
+            dialog.close();
+            status=await api('/api/skills');
+            renderInstalled();
+          },'primary'));
+        } else {
+          dialog.close();
+          status=await api('/api/skills');
+          renderInstalled();
+          feedback.textContent='已安装「'+skill.name+'」。Codex 下次可使用该技能。';
+        }
+      } finally { install.disabled=false; }
+    },'primary');
+    install.disabled=status.installed.includes(skill.name);
+    if (install.disabled) install.textContent='已安装';
+    actions.append(guide,install);
+    modal(skill.title || skill.name,body,actions);
+    try { body.textContent=(await api('/api/skills/detail',skill)).content; }
+    catch(error) { body.textContent=error.message; }
+  }
+
+  function renderInstalled() {
+    installed.replaceChildren(element('h2','已安装'));
+    const list=element('div',null,'row');
+    if (!status.installed.length) list.append(element('p','暂无已安装技能','muted'));
+    for (const name of status.installed) list.append(element('span',name,'tag'));
+    installed.append(list);
+  }
+
+  function show(title,skills,repos=[]) {
+    const grid=element('div',null,'grid');
+    for (const skill of skills) {
+      const item=button('',()=>openSkill(skill),'skill-card');
+      item.append(element('strong',skill.title || skill.name),element('small',skill.description || skill.repo,'muted'));
+      grid.append(item);
+    }
+    for (const repo of repos) {
+      const entry=button('',async()=>{
+        feedback.textContent='正在读取仓库…';
+        try {
+          const response=await api('/api/skills/repository',repo);
+          show(repo.repo,response.skills);
+          feedback.textContent=response.truncated ? 'GitHub 只返回了部分目录。' : '';
+        } catch(error) { feedback.textContent=error.message; }
+      },'skill-card');
+      entry.append(element('strong',repo.repo),element('small',repo.description || '查看仓库中的技能','muted'));
+      grid.append(entry);
+    }
+    results.replaceChildren(element('h2',title),grid);
+    if (!grid.childElementCount) results.append(element('p','没有找到匹配的 SKILL.md','muted'));
+  }
+
+  form.onsubmit=async event=>{
     event.preventDefault();
-    const url = new URL('https://github.com/search');
-    url.searchParams.set('q','filename:SKILL.md ' + query.value.trim());
-    url.searchParams.set('type','code');
-    window.open(url.href,'_blank','noopener');
+    if (!query.value.trim()) {show('推荐技能',status.featured);feedback.textContent='';return;}
+    feedback.textContent='正在搜索 GitHub…';
+    submit.disabled=true;
+    try {
+      const result=await api('/api/skills/search',{q:query.value});
+      show('搜索结果',result.skills,result.repositories);
+      feedback.textContent=result.truncated ? 'GitHub 只返回了部分目录。' : '';
+    } catch(error) {feedback.textContent=error.message;}
+    finally { submit.disabled=false; }
   };
-  view.replaceChildren(form,card(element('p','可在 GitHub 打开技能说明。若要启用，请按所用 Agent 的技能安装方式配置。','muted')));
+  show('推荐技能',status.featured);
+  renderInstalled();
 }
 async function openWeixinBinding() {
   const status = element('p','正在生成二维码…','muted');
@@ -878,13 +972,29 @@ function renderSettings() {
     localStorage.setItem('theme',appearance);
     document.documentElement.dataset.theme = appearance;
   };
-  const enabled = field(form,'显示办公室宠物',input('pet-enabled','','checkbox'));
+  const enabled = field(form,'启用宠物',input('pet-enabled','','checkbox'));
   enabled.checked = petEnabled;
   enabled.onchange = () => {
     petEnabled = enabled.checked;
     localStorage.setItem('petEnabled',String(petEnabled));
+    syncDesktopPet();
     if (page === 'office') { officeScene = undefined; renderOffice(); }
   };
+  const petName = field(form,'宠物昵称',input('pet-name',localStorage.getItem('petName') || '小蓝'));
+  const petSize = field(form,'宠物大小',input('pet-size',localStorage.getItem('petSize') || '88','range'));
+  petSize.min = '50';
+  petSize.max = '122';
+  const petBubble = field(form,'显示状态气泡',input('pet-bubble','','checkbox'));
+  petBubble.checked = localStorage.getItem('petBubble') !== 'false';
+  const petText = field(form,'状态气泡文字',input('pet-text',localStorage.getItem('petBubbleText') || ''));
+  petName.maxLength = 22;
+  petText.maxLength = 65;
+  for (const [control,key] of [[petName,'petName'],[petSize,'petSize'],[petBubble,'petBubble'],[petText,'petBubbleText']]) {
+    control.onchange = () => {
+      localStorage.setItem(key,control.type==='checkbox' ? String(control.checked) : control.value);
+      syncDesktopPet();
+    };
+  }
   const alerts = field(form,'桌面任务通知',input('alerts','','checkbox'));
   alerts.checked = alertsEnabled;
   alerts.onchange = async () => {
@@ -897,6 +1007,7 @@ function renderSettings() {
     const item = button(label,()=>{
       pet = id;
       localStorage.setItem('pet',id);
+      syncDesktopPet();
       if (page === 'office') { officeScene = undefined; renderOffice(); }
       renderSettings();
     }, id === pet ? 'primary' : '');
@@ -935,6 +1046,10 @@ async function refresh() {
     if (page === 'chat') $('#page-subtitle').textContent = '本地服务已连接';
     const changes = previousStates && snapshot.tasks.filter(t => states.has(t.status) && previousStates.get(t.id) !== t.status);
     previousStates = new Map(snapshot.tasks.map(t => [t.id,t.status]));
+    if (changes?.length) {
+      const last = changes.at(-1);
+      window.workbenchPet?.task({id:last.id,title:last.agent+' · '+last.status,summary:last.project});
+    }
     if (alertsEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted' && changes?.length) {
       const last = changes.at(-1);
       new Notification(last.agent + ' · ' + last.status,{body:last.project});
@@ -1012,6 +1127,7 @@ window.addEventListener('message',event => {
 });
 $('#enter').onclick = () => { $('#intro').hidden = true; };
 document.documentElement.dataset.theme = appearance;
+syncDesktopPet();
 if (navigator.windowControlsOverlay?.visible) document.body.classList.add('native-window-overlay');
 navigator.windowControlsOverlay?.addEventListener('geometrychange', event => {
   document.body.classList.toggle('native-window-overlay',event.visible);
