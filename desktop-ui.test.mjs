@@ -118,12 +118,21 @@ try {
   await evaluate("document.querySelector('#dialog-close').click(); true");
   console.log('Skill center lists recommendations and previews a real GitHub SKILL.md.');
   await evaluate("document.querySelector('#quick-add-agent').click(); true");
-  await check(()=>evaluate("document.querySelector('.agent-market')?.textContent.includes('自定义添加')"),'vendor market and custom agent entry');
-  await evaluate("[...document.querySelectorAll('.vendor')].find(item=>item.textContent==='豆包').click(); true");
-  await check(()=>evaluate("document.querySelector('#dialog-content h2').textContent.includes('豆包 · 添加 Agent')"),'vendor-specific setup');
+  await check(()=>evaluate("document.querySelector('.market-bar')?.textContent.includes('自定义添加')"),'vendor market and custom agent entry');
+  await evaluate("[...document.querySelectorAll('.vendor')].find(item=>item.querySelector('strong')?.textContent==='豆包').click(); true");
+  await check(()=>evaluate("document.querySelector('.market-config h2').textContent==='豆包'"),'vendor-specific setup');
   assert.equal(await evaluate("document.querySelector('#dialog-content select').parentElement.hidden"),true);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('#dialog-content select')[1].options].map(item=>item.textContent)"),['API','本机 CLI']);
   await evaluate("document.querySelector('#dialog-close').click(); true");
+  await evaluate("document.querySelector('#settings').click(); true");
+  await check(()=>evaluate("document.querySelector('.settings-tabs')?.textContent.includes('Agent 与人格外观与开场桌面宠物')"),'native-style settings tabs');
+  await evaluate("[...document.querySelectorAll('.settings-tabs button')].find(item=>item.textContent==='外观与开场').click(); true");
+  await check(()=>evaluate("document.querySelectorAll('.theme-preset').length===12"),'appearance pane and original presets');
+  await evaluate("document.querySelector('[data-preset=everforest]').click(); true");
+  await check(()=>evaluate("document.documentElement.style.getPropertyValue('--bg')==='#272e33'"),'theme changes on selection');
+  await evaluate("[...document.querySelectorAll('.appearance-settings button')].find(item=>item.textContent==='恢复默认').click(); true");
+  await evaluate("document.querySelector('#dialog-close').click(); true");
+  await screenshot('brain-chat');
   const endpoint='http://127.0.0.1:'+mock.address().port+'/chat/completions';
   await api('/api/projects',{name:'演示'});
   await api('/api/agents',{id:'brain',name:'大脑',kind:'api',endpoint,apiKey:'test-key',model:'brain'});
@@ -178,6 +187,13 @@ try {
   await evaluate("document.querySelector('.task-envelope:not([hidden])').click(); true");
   await check(()=>evaluate("!document.querySelector('.office-panel').hidden && document.querySelector('.office-panel').textContent.includes('验收办公室派单')"),'envelope opens assigned task');
   await screenshot('office-task-progress');
+  await evaluate("document.querySelector('[data-page=chat]').click(); true");
+  await check(()=>evaluate("Boolean(document.querySelector('.dispatch-details'))"),'supervisor groups delegated tasks');
+  await evaluate("document.querySelector('.dispatch-details summary').click(); true");
+  await check(()=>evaluate("document.querySelector('.dispatch-details[open]')?.textContent.includes('验收办公室派单')"),'delegation disclosure opens');
+  await evaluate("document.querySelector('.dispatch-details .job-action').click(); true");
+  await check(()=>evaluate("document.querySelector('.dispatch-details[open] .job-action')?.textContent==='重试'"),'cancel updates status and exposes retry inline');
+  await screenshot('chat-dispatch');
   console.log('Desktop UI verified lounge, stable sprite frames, boss handoff, desk seating, and task envelope.');
 } finally {
   ws?.close();

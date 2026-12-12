@@ -41,6 +41,34 @@ let pet = localStorage.getItem('pet') || 'dog';
 let petEnabled = localStorage.getItem('petEnabled') !== 'false';
 let alertsEnabled = localStorage.getItem('alertsEnabled') === 'true';
 let appearance = localStorage.getItem('theme') || 'dark';
+const themePresets = [
+  ["lankou", "Lankou Studio", "深空蓝量子工作台默认配色", "#0b101b", "#0d1626", "#111a2b", "#497bff", false],
+  ["everforest", "Everforest", "Warm, low-contrast forest greens", "#272e33", "#1e2326", "#2e383c", "#a7c080", false],
+  ["nous", "Nous", "GitHub chrome, Nous blue accent", "#0d1117", "#010409", "#161b22", "#388bfd", false],
+  ["github-dark", "GitHub Dark", "GitHub Dark Default", "#0d1117", "#090c10", "#161b22", "#2ea043", false],
+  ["catppuccin", "Catppuccin", "Soothing pastels — Mocha", "#1e1e2e", "#181825", "#27273a", "#cba6f7", false],
+  ["solarized", "Solarized", "Fixed-contrast deep cyan & slate", "#002b36", "#00212b", "#073642", "#2aa198", false],
+  ["nous-alt", "Nous Alt", "Glass neutrals, cream on mission-blue", "#0a2463", "#071a4a", "#11307a", "#6ea8fe", false],
+  ["tokyo-night", "Tokyo Night", "Deep indigo with neon cyan", "#1a1b26", "#16161e", "#24283b", "#7aa2f7", false],
+  ["dracula", "Dracula", "Vibrant violet on obsidian", "#282a36", "#21222c", "#343746", "#bd93f9", false],
+  ["nord", "Nord", "Arctic, north-bluish clean palette", "#2e3440", "#242933", "#3b4252", "#88c0d0", false],
+  ["gruvbox", "Gruvbox", "Retro warm amber & espresso", "#1d2021", "#161819", "#282828", "#d79921", false],
+  ["github-light", "GitHub Light", "Clean daylight paper & blue accent", "#f6f8fa", "#ffffff", "#ffffff", "#0969da", true],
+];
+const paletteFields = [['--bg','主背景'],['--sidebar','侧边栏'],['--panel','卡片面板'],['--accent','强调色']];
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+let palette = (localStorage.getItem('themePalette') || '').split(',')
+  .filter(value=>/^#[0-9a-f]{6}$/i.test(value));
+function applyAppearance() {
+  const root=document.documentElement;
+  root.dataset.theme=appearance==='system' ? (systemTheme.matches ? 'dark' : 'light') : appearance;
+  for (const [index,[variable]] of paletteFields.entries()) {
+    if (palette[index] && appearance!=='system') root.style.setProperty(variable,palette[index]);
+    else root.style.removeProperty(variable);
+  }
+}
+systemTheme.addEventListener('change',applyAppearance);
+
 
 function syncDesktopPet() {
   window.workbenchPet?.configure({
@@ -102,6 +130,8 @@ function multiline(value = '') {
 }
 function notice(message) { $('#notice').textContent = message || ''; }
 function modal(title, ...contents) {
+  dialog.classList.remove('wide-dialog','market-dialog');
+  $('#dialog-close').hidden=false;
   dialogContent.replaceChildren(element('h2', title), ...contents);
   if (!dialog.open) dialog.showModal();
 }
@@ -291,51 +321,109 @@ function renderChat() {
       steps.append(button(item,()=>editor(data.agents.find(agent=>agent.id==='brain')),'tag'));
     }
   }
-  const form = element('form');
-  const agent = data.agents.find(item => item.id === agentId);
-  const room = currentProject();
-  const header = element('div',null,'row task-status composer-head');
-  header.append(element('strong', agentId === 'brain' ? '发送给大脑' : '发送给 ' + (agent?.name || 'Agent')));
-  const model = input('model','');
-  model.placeholder = agent?.model || '账号默认';
-  const effort = select([['','中等'],['minimal','最低'],['low','低'],['medium','中等'],['high','高'],['xhigh','最高']],'');
-  const settings = element('details',null,'composer-model');
-  settings.append(element('summary','ϟ  ' + (agent?.model || '账号默认') + '　中等'),element('label','本次使用的模型 ID'),model,element('label','推理强度'),effort);
-  header.append(settings);
-  form.append(header);
-  const prompt = multiline();
-  prompt.required = true;
-  prompt.setAttribute('aria-label','任务指令');
-  prompt.placeholder = agentId === 'brain' ? '告诉大脑你要完成什么…' : '给当前 Agent 发一条指令…';
-  const controls = element('div', null, 'row composer-entry');
-  const send = element('button','↑ 发送','primary');
-  send.type = 'submit';
-  send.disabled = Boolean(room && !room.path);
-  controls.append(prompt,send);
-  form.append(controls);
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (!prompt.value.trim()) return;
-    send.disabled = true;
-    try {
-      const task = await api('/api/tasks', { prompt:prompt.value, project, projectId:projectId || undefined, threadId:selectedThread || undefined, agentId, model:model.value.trim() || undefined, effort:effort.value || undefined });
-      prompt.value = '';
-      if (selectedThread) selectedThread = task.id;
-      notice('任务已提交');
-      await refresh();
-    } catch (error) { notice(error.message); }
-    finally { send.disabled = false; }
-  };
-  prompt.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !send.disabled) {
-      event.preventDefault();
-      form.requestSubmit();
-    }
-  });
-  layout.append(steps,element('div',null,'tasks'),form);
+  layout.append(element('div',null,'tasks'),buildComposer(false));
+  $('#workflow').replaceChildren(steps);
+  $('#workflow').hidden = agentId !== 'brain';
   view.replaceChildren(layout);
   renderTasks();
 }
+
+const modelDraft = new Map();
+function buildComposer(inOffice) {
+  const id=inOffice ? 'brain' : agentId;
+  const target=data.agents.find(item=>item.id===id);
+  const room=inOffice ? null : currentProject();
+  const current=modelDraft.get(id) || {model:'',effort:'medium'};
+  const form=element('form',null,'native-composer');
+  const header=element('div',null,'row task-status composer-head');
+  header.append(element('strong',id==='brain'
+    ? (inOffice ? '发送给大脑' : '发送给大脑 · 大脑会按职责分派到对应工作间')
+    : '直接发送给 '+(target?.name || 'Agent')+' · 工作间：'+project));
+  const settings=element('details',null,'composer-model');
+  const pill=element('summary');
+  const menu=element('div',null,'composer-menu');
+  const model=field(menu,'本次使用的模型 ID',input('model',current.model));
+  model.placeholder=target?.model || '账号默认';
+  const levels=[['minimal','最低'],['low','低'],['medium','中等'],['high','高'],['xhigh','最高']];
+  const effort=field(menu,'推理强度',select(levels,current.effort));
+  function updateModel() {
+    modelDraft.set(id,{model:model.value.trim(),effort:effort.value});
+    pill.textContent='ϟ  '+(model.value.trim() || target?.model || '账号默认')+'　'+levels.find(([value])=>value===effort.value)?.[1]+'  ⌄';
+  }
+  model.oninput=effort.onchange=updateModel;
+  updateModel();
+  settings.append(pill,menu);
+  settings.addEventListener('focusout',event=>{
+    if (event.relatedTarget && !settings.contains(event.relatedTarget)) settings.open=false;
+  });
+  settings.onkeydown=event=>{
+    if (event.key==='Escape') {settings.open=false;pill.focus();}
+  };
+  header.append(settings);
+  const controls=element('div',null,'row composer-entry');
+  const prompt=multiline();
+  prompt.rows=inOffice ? 1 : 2;
+  prompt.setAttribute('aria-label','对话输入框');
+  prompt.placeholder=inOffice ? '向大脑下达指令…' : id==='brain' ? '告诉大脑你要完成什么…' : '给 '+(target?.name || 'Agent')+' 下达任务…';
+  const send=element('button',inOffice ? '↑ 命令大脑' : '↑ 发送','primary');
+  send.type='submit';
+  let sending=false;
+  const ready=()=>data.agents.find(item=>item.id===id)?.ready===true;
+  function updateSend() {
+    send.disabled=sending || !ready() || !prompt.value.trim() || Boolean(room && !room.path);
+  }
+  prompt.oninput=updateSend;
+  form.addEventListener('composer-refresh',updateSend);
+  updateSend();
+  controls.append(prompt,send);
+  form.append(header,controls);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    updateSend();
+    if (send.disabled) return;
+    sending=true;
+    updateSend();
+    try {
+      const task=await api('/api/tasks',{prompt:prompt.value,agentId:id,project:inOffice ? '总控' : project,
+        projectId:inOffice ? undefined : projectId || undefined,threadId:inOffice ? undefined : selectedThread || undefined,
+        model:model.value.trim() || undefined,effort:effort.value});
+      prompt.value='';
+      if (!inOffice && selectedThread) selectedThread=task.id;
+      await refresh();
+    } catch(error) {notice(error.message);}
+    finally {sending=false;updateSend();}
+  };
+  prompt.onkeydown=event=>{
+    if (event.key==='Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && event.keyCode!==229) {
+      event.preventDefault();
+      updateSend();
+      if (!send.disabled) form.requestSubmit();
+    }
+  };
+  return form;
+}
+
+function renderJobResult(task) {
+  const box=element('section',null,'job-result');
+  const header=element('header',null,'row job-result-head');
+  const status=element('span',task.status,'tag job-state');
+  status.dataset.status=task.status;
+  header.append(element('span',task.project+' · '+task.agent,'job-label'),status);
+  if (['运行中','排队中'].includes(task.status)) {
+    header.append(button('取消',async()=>{
+      await api('/api/tasks/cancel',{id:task.id});
+      await refresh();
+    },'job-action'));
+  } else if (['失败','已中断','已取消'].includes(task.status)) {
+    header.append(button('重试',async()=>{
+      await api('/api/tasks/retry',{id:task.id});
+      await refresh();
+    },'job-action'));
+  }
+  box.append(header,element('p',task.result || task.progress || task.prompt,'answer'));
+  return box;
+}
+
 function renderTasks() {
   const list = $('.tasks');
   if (!list) return;
@@ -357,14 +445,25 @@ function renderTasks() {
     visible.add(task.id);
     return true;
   }).slice(-80);
+  const opened = new Set([...list.querySelectorAll('details[open][data-task]')].map(item=>item.dataset.task));
   const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 70;
-  list.replaceChildren(...filtered.map(task => {
-    const heading = element('div', null, 'row');
-    heading.append(element('strong', task.project + ' · ' + task.agent), element('span', task.status, 'tag'),
-      button('查看详情', () => focusTask(task)));
-    const item = element('article',null,'dialogue');
-    if (!task.parent) item.append(element('p',task.prompt,'prompt'));
-    item.append(heading,element('p',task.result || task.progress || task.prompt,'answer'));
+  const roots=filtered.filter(task=>!task.parent || agentId!=='brain' || !visible.has(task.parent));
+  list.replaceChildren(...roots.map(task=>{
+    const item=element('article',null,'dialogue');
+    item.append(element('p',task.prompt,'prompt'),renderJobResult(task));
+    const children=filtered.filter(part=>part.parent===task.id);
+    if (children.length) {
+      const details=element('details',null,'dispatch-details');
+      details.dataset.task=task.id;
+      details.open=opened.has(task.id);
+      details.append(element('summary','派单详情 · '+children.length+' 项'));
+      for (const child of children) {
+        const part=element('section');
+        part.append(element('p',child.prompt,'muted'),renderJobResult(child));
+        details.append(part);
+      }
+      item.append(details);
+    }
     return item;
   }));
   if (!filtered.length) {
@@ -579,8 +678,8 @@ function updateOfficePanel() {
   };
   officePanel.replaceChildren(heading,members);
   if (selected) {
-    officePanel.append(element('p', selected.prompt), element('span', selected.status,'tag'),
-      element('p', selected.result || selected.progress,'answer'), button('查看完整记录', () => focusTask(selected)));
+    officePanel.append(element('p',selected.prompt,'office-task-title'),renderJobResult(selected),
+      button('查看完整记录',()=>focusTask(selected),'quiet-button'));
   }
   if (!recent.length) {
     officePanel.append(element('p', agent ? '暂无任务记录' : '点击地图上的员工或信封查看任务','muted'));
@@ -595,11 +694,11 @@ function updateOfficePanel() {
 }
 
 function updateOfficeRecent() {
-  const recent = data.tasks.filter(task => task.agentId === 'brain').slice(-3);
+  const recent = data.tasks.filter(task => task.agentId === 'brain' && !task.parent).slice(-4);
   const previousScroll = officeRecent.scrollTop;
   officeRecent.replaceChildren(...recent.map(task => {
     const entry = element('div', null, 'office-recent-entry');
-    entry.append(element('p',task.prompt,'prompt'),element('p',task.result || task.progress || task.status,'answer'));
+    entry.append(element('p',task.prompt,'prompt'),renderJobResult(task));
     return entry;
   }));
   if (!recent.length) officeRecent.append(element('p','暂无对话','muted'));
@@ -611,31 +710,7 @@ function officeConversation() {
   const heading = element('div', null, 'row task-status');
   heading.append(element('strong','大脑 · 最近对话'),button('打开对话中心',()=>navigate('chat')));
   officeRecent = element('div',null,'office-recent');
-  const form = element('form');
-  const prompt = multiline();
-  prompt.placeholder = '向大脑下达指令…';
-  const send = element('button','发送','primary');
-  send.type = 'submit';
-  field(form,'发送给大脑',prompt);
-  form.append(send);
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (!prompt.value.trim() || send.disabled) return;
-    send.disabled = true;
-    try {
-      await api('/api/tasks',{agentId:'brain',project:'总控',prompt:prompt.value});
-      prompt.value = '';
-      await refresh();
-    } catch (error) { notice(error.message); }
-    finally { send.disabled = false; }
-  };
-  prompt.onkeydown = event => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      form.requestSubmit();
-    }
-  };
-  wrap.append(heading,officeRecent,form);
+  wrap.append(heading,officeRecent,buildComposer(true));
   updateOfficeRecent();
   return wrap;
 }
@@ -687,25 +762,60 @@ function renderOffice() {
   if (data.agents.length > desks.length + 1) view.append(element('p','其余员工的进度可在对话中心查看。','muted'));
 }
 function openAgentMarket() {
+  const panel=element('div',null,'market-shell');
+  const bar=element('header',null,'market-bar');
+  const search=input('vendor-search');
+  search.placeholder='搜索 DeepSeek、Claude、Gemini…';
+  search.setAttribute('aria-label','搜索厂商');
+  const custom=button('＋ 自定义添加',()=>choose('custom'),'quiet-button');
+  bar.append(element('h2','添加 Agent'),custom,search,button('关闭',()=>dialog.close(),'quiet-button'));
+  const columns=element('div',null,'market-columns');
   const grid=element('div',null,'grid agent-market');
-  const vendorCards=[
-    ['openai','OpenAI / Codex','chatgpt'],['antigravity','Google Antigravity','gemini'],
-    ['workbuddy','WorkBuddy Code','workbuddy'],['gemini','Gemini','gemini'],
-    ['doubao','豆包','doubao'],['anthropic','Anthropic / Claude Code',null],
-    ['deepseek','DeepSeek',null],['qwen','通义千问',null],['custom','自定义添加',null]
+  const config=element('section',null,'market-config');
+  const vendors=[
+    ['deepseek','DeepSeek',null,'推理、代码和通用任务'],['openai','ChatGPT / OpenAI','chatgpt','通用大模型能力'],
+    ['anthropic','Claude',null,'长文本、研究与代码'],['gemini','Gemini','gemini','多模态理解与长上下文'],
+    ['doubao','豆包','doubao','中文写作与办公'],['qwen','通义千问',null,'中文场景与多模态支持'],
+    ['antigravity','Google Antigravity','gemini','工程工作间与代码任务'],
+    ['workbuddy','WorkBuddy Code','workbuddy','办公流程与业务自动化']
   ];
-  for (const [id,title,logo] of vendorCards) {
-    const item=button('',()=>editor(undefined,id),'vendor');
-    const icon=element('img');
-    icon.src=logo ? 'assets/logos/'+logo+'.png' : 'assets/LankouLogo.png';
-    icon.alt='';
-    item.append(icon,element('strong',title));
-    grid.append(item);
+  let selected='custom';
+  const choose=id=>{
+    selected=id;
+    const title=vendors.find(([key])=>key===id)?.[1] || '自定义 Agent';
+    const form=agentForm(undefined,id);
+    config.replaceChildren(element('h2',title),form);
+    draw();
+  };
+  function draw() {
+    const query=search.value.trim().toLowerCase();
+    grid.replaceChildren(...vendors.filter(([,title,,description])=>
+      (title+' '+description).toLowerCase().includes(query)).map(([id,title,logo,description])=>{
+      const item=button('',()=>choose(id),'vendor');
+      item.setAttribute('aria-pressed',String(id===selected));
+      const icon=element('img');
+      icon.src=logo ? 'assets/logos/'+logo+'.png' : 'assets/LankouLogo.png';
+      icon.alt='';
+      const label=element('span');
+      label.append(element('strong',title),element('small',providers[id].endpoint ? '推荐 API' : '推荐 CLI'));
+      item.append(icon,label,element('small',description,'vendor-description'));
+      return item;
+    }));
   }
-  modal('添加 Agent',grid);
+  search.oninput=draw;
+  columns.append(grid,config);
+  panel.append(bar,columns);
+  modal('添加 Agent',panel);
+  dialog.classList.add('wide-dialog','market-dialog');
+  $('#dialog-close').hidden=true;
+  choose('custom');
 }
 
 function editor(existing, chosenProvider) {
+  modal(existing ? existing.name+' · 连接与人格设置' : '添加 Agent',agentForm(existing,chosenProvider));
+}
+
+function agentForm(existing, chosenProvider) {
   const form = element('form');
   const defaultProvider = chosenProvider || Object.entries(providers).find(([,p]) =>
     (p.endpoint && p.endpoint === existing?.endpoint) || (p.cli && p.cli === existing?.kind)
@@ -767,7 +877,7 @@ function editor(existing, chosenProvider) {
   };
   kind.onchange = fields;
   fields();
-  const submit = element('button','保存','primary');
+  const submit = element('button',existing ? '保存' : '添加到工作台','primary');
   submit.type = 'submit';
   name.required = true;
   const test = button('测试连接', async () => {
@@ -787,7 +897,8 @@ function editor(existing, chosenProvider) {
   const actions = element('div',null,'row');
   actions.append(test,submit);
   form.append(reply,actions);
-  modal(existing ? existing.name + ' · 连接与人格设置' : (chosenProvider ? providers[chosenProvider].label + ' · 添加 Agent' : '添加 Agent'),form);
+  form.classList.add('agent-form');
+  return form;
 }
 function renderAgents() {
   const grid = element('div', null, 'grid');
@@ -798,11 +909,12 @@ function renderAgents() {
   view.replaceChildren(button('＋ 添加 Agent',openAgentMarket, 'primary full'),grid);
 }
 function renderSchedule() {
-  const panel = element('div',null,'row full');
-  panel.append(button('＋ 新建定时任务',() => {
+  const panel = element('div',null,'row task-status full');
+  panel.append(element('h2','定时任务'),button('刷新',refresh,'quiet-button'));
+  panel.append(button('新建定时任务',() => {
     const form = element('form');
     const name = field(form,'名称',input('name'));
-    const time = field(form,'每天运行时间',input('time','09:00','time'));
+    const time = field(form,'每天运行时间',input('time','10:00','time'));
     const agent = field(form,'员工',select(data.agents.map(item=>[item.id,item.name]),'brain'));
     const prompt = field(form,'任务指令',multiline());
     const save = element('button','保存','primary');
@@ -815,12 +927,24 @@ function renderSchedule() {
     };
     modal('新建定时任务',form);
   },'primary'));
-  view.replaceChildren(panel,...data.automations.map(item => card(
-    element('h2', item.name),
-    element('p', item.schedule + ' · ' + (item.status === 'ACTIVE' ? '已启用' : '已暂停'),'muted'),
-    button(item.status === 'ACTIVE' ? '暂停' : '启用', async()=>{await api('/api/automations/toggle',{id:item.id}); await refresh();}),
-    button('立即执行', async()=>{await api('/api/automations/run',{id:item.id}); notice('已提交定时任务'); await refresh();})
-  )));
+  view.replaceChildren(panel,...data.automations.map(item=>{
+    const header=element('div',null,'row task-status');
+    const actions=element('div',null,'row');
+    actions.append(button('立即执行',async()=>{
+      const task=await api('/api/automations/run',{id:item.id});
+      navigate('chat',task.project,task.agentId);
+      await refresh();
+    },'quiet-button'),button(item.status==='ACTIVE' ? '暂停' : '启用',async()=>{
+      await api('/api/automations/toggle',{id:item.id});
+      await refresh();
+    },'quiet-button'));
+    const title=element('div',null,'row');
+    title.append(element('strong',item.name),element('span','工作台','tag'),
+      element('span',item.status==='ACTIVE' ? '运行中' : '已暂停','tag'));
+    header.append(title,actions);
+    return card(header,element('p','周期：'+item.schedule+' · 执行 Agent：'+item.agentName,'muted'),element('p',item.prompt));
+  }));
+  if (!data.automations.length) view.append(element('p','暂无定时任务','muted'));
 }
 async function renderFiles() {
   const picker = select([['','全部项目'],...data.projects.map(name=>[name,name])],'');
@@ -1009,17 +1133,85 @@ async function renderMobile() {
     }));
     contents.push(button('发送测试提醒',async () => notice((await api('/api/mobile/test',{})).reply)));
   }
-  view.replaceChildren(card(...contents));
+  const summary=element('article',null,'card');
+  summary.append(element('h2','连接状态'));
+  for (const [label,value] of [
+    ['cc-connect 程序',state.available ? '已安装' : '未安装'],
+    ['后台服务',state.running ? '运行中' : '未运行'],
+    ['微信会话（项目：'+state.projectName+'）',state.bound ? '已绑定' : '待扫码激活']
+  ]) {
+    const row=element('div',null,'row status-row');
+    row.append(element('span',label),element('span',value,'muted'));
+    summary.append(row);
+  }
+  summary.append(button('刷新状态', renderMobile, 'quiet-button'));
+  view.replaceChildren(summary,card(...contents));
 }
 
-function renderSettings() {
-  const form = element('div',null,'card');
-  const theme = field(form,'主题',select([['dark','深色'],['light','浅色']],appearance));
-  theme.onchange = () => {
-    appearance = theme.value;
+function openSettings(tab='agent') {
+  const nav=element('div',null,'settings-tabs');
+  nav.setAttribute('role','tablist');
+  for (const [id,name] of [['agent','Agent 与人格'],['appearance','外观与开场'],['pet','桌面宠物']]) {
+    const item=button(name,()=>openSettings(id),'quiet-button');
+    item.setAttribute('role','tab');
+    item.setAttribute('aria-selected',String(id===tab));
+    nav.append(item);
+  }
+  let content;
+  if (tab==='pet') content=renderPetSettings();
+  else if (tab==='appearance') content=renderAppearanceSettings();
+  else content=agentForm(data.agents.find(agent=>agent.id===agentId));
+  modal('工作台设置',nav,content);
+  dialog.classList.add('wide-dialog');
+}
+
+function renderAppearanceSettings() {
+  const form=element('div',null,'appearance-settings');
+  const theme=field(form,'主题模式',select([['dark','暗色'],['light','明亮'],['system','跟随系统']],appearance));
+  function update(mode,colors) {
+    appearance=mode;
+    palette=colors;
     localStorage.setItem('theme',appearance);
-    document.documentElement.dataset.theme = appearance;
-  };
+    localStorage.setItem('themePalette',palette.join(','));
+    applyAppearance();
+  }
+  theme.onchange=()=>{update(theme.value,[]);openSettings('appearance');};
+  const choices=element('div',null,'grid theme-presets');
+  for (const [id,name,subtitle,bg,side,panel,accent,isLight] of themePresets) {
+    const colors=[bg,side,panel,accent];
+    const choice=button('',()=>{
+      update(isLight?'light':'dark',colors);
+      openSettings('appearance');
+    },'theme-preset');
+    choice.setAttribute('aria-pressed',String(palette.join(',')===colors.join(',')));
+    const sample=element('div',null,'theme-sample');
+    for (const color of colors) {
+      const patch=element('span');
+      patch.style.backgroundColor=color;
+      sample.append(patch);
+    }
+    choice.dataset.preset=id;
+    choice.append(sample,element('strong',name),element('small',subtitle));
+    choices.append(choice);
+  }
+  form.append(choices,element('h3','自定义背景与强调色'));
+  const colors=element('div',null,'row theme-colors');
+  const values=paletteFields.map(([variable,label],index)=>{
+    const color=field(colors,label,input('theme-color-'+index,
+      palette[index] || getComputedStyle(document.documentElement).getPropertyValue(variable).trim(),'color'));
+    color.oninput=()=>update(appearance==='system' ? document.documentElement.dataset.theme : appearance,values.map(item=>item.value));
+    return color;
+  });
+  form.append(colors,button('恢复默认',()=>{update('dark',[]);openSettings('appearance');},'quiet-button'));
+  const start=field(form,'启动时播放开场动画',input('play-opening','','checkbox'));
+  start.checked=localStorage.getItem('skipOpening')!=='true';
+  start.onchange=()=>localStorage.setItem('skipOpening',String(!start.checked));
+  form.append(button('重播开场动画',()=>{dialog.close();$('#replay-intro').click();},'quiet-button'));
+  return form;
+}
+
+function renderPetSettings() {
+  const form=element('section',null,'pet-settings');
   const enabled = field(form,'启用宠物',input('pet-enabled','','checkbox'));
   enabled.checked = petEnabled;
   enabled.onchange = () => {
@@ -1057,7 +1249,7 @@ function renderSettings() {
       localStorage.setItem('pet',id);
       syncDesktopPet();
       if (page === 'office') { officeScene = undefined; renderOffice(); }
-      renderSettings();
+      openSettings('pet');
     }, id === pet ? 'primary' : '');
     const image = element('img');
     image.src = 'assets/ZodiacPet-'+id+'-idle.png';
@@ -1065,7 +1257,8 @@ function renderSettings() {
     item.prepend(image);
     list.append(item);
   }
-  modal('外观与宠物',form,list);
+  form.append(list);
+  return form;
 }
 const renderers = { chat:renderChat,office:renderOffice,agents:renderAgents,schedule:renderSchedule,files:renderFiles,skills:renderSkills,mobile:renderMobile };
 function navigate(next, room = '总控', targetAgent = 'brain', roomId = '', threadId = '') {
@@ -1082,6 +1275,8 @@ function navigate(next, room = '总控', targetAgent = 'brain', roomId = '', thr
   view.parentElement.classList.toggle('office-page', page === 'office');
   $('#page-subtitle').textContent = page === 'chat' ? data.agents.length ? '本地服务已连接' : '正在连接本地服务…' : titles[page][1];
   $('#context-settings').hidden = page !== 'chat' || agentId !== 'brain';
+  $('#workflow').hidden = page !== 'chat' || agentId !== 'brain';
+  view.parentElement.dataset.page = page;
 
   view.replaceChildren();
   notice('');
@@ -1103,6 +1298,7 @@ async function refresh() {
       new Notification(last.agent + ' · ' + last.status,{body:last.project});
     }
     data = snapshot;
+    for (const composer of document.querySelectorAll('.native-composer')) composer.dispatchEvent(new Event('composer-refresh'));
     if (!data.agents.some(agent => agent.id === agentId)) agentId = 'brain';
     refreshNavigation();
     if (page === 'chat' && !$('.tasks')) renderChat();
@@ -1115,14 +1311,22 @@ async function refresh() {
   } catch (error) { $('#page-subtitle').textContent = '本地服务连接中断'; notice(error.message); }
 }
 $('#dialog-close').onclick = () => dialog.close();
-$('#settings').onclick = () => modal('工作台设置',button('Agent 与人格',()=>editor(data.agents.find(agent=>agent.id===agentId))),
-  button('外观与开场',renderSettings),button('桌面宠物',renderSettings));
+$('#settings').onclick = () => openSettings();
+document.addEventListener('keydown',event=>{
+  if ((event.ctrlKey || event.metaKey) && event.key===',') {
+    event.preventDefault();
+    openSettings();
+  }
+});
 $('#toggle-right').onclick = () => $('#open-files').click();
 $('#context-settings').onclick = () => {
   const agent = data.agents.find(member => member.id === agentId);
   if (agent) editor(agent);
 };
-$('#toggle-sidebar').onclick = () => document.body.classList.toggle('sidebar-hidden');
+$('#toggle-sidebar').onclick = () => {
+  document.body.classList.toggle('sidebar-hidden');
+  $('#toggle-sidebar').setAttribute('aria-expanded',String(!document.body.classList.contains('sidebar-hidden')));
+};
 $('#quick-add-agent').onclick = openAgentMarket;
 $('#replay-intro').onclick = () => {
   $('#intro-film').src = 'assets/intro.html';
@@ -1174,8 +1378,9 @@ window.addEventListener('message',event => {
   if (event.source === $('#intro-film').contentWindow && event.data === 'enter') $('#intro').hidden = true;
 });
 $('#enter').onclick = () => { $('#intro').hidden = true; };
-document.documentElement.dataset.theme = appearance;
+applyAppearance();
 syncDesktopPet();
+if (localStorage.getItem('skipOpening')==='true') $('#intro').hidden=true;
 if (navigator.windowControlsOverlay?.visible) document.body.classList.add('native-window-overlay');
 navigator.windowControlsOverlay?.addEventListener('geometrychange', event => {
   document.body.classList.toggle('native-window-overlay',event.visible);
