@@ -395,17 +395,55 @@ function buildComposer(inOffice) {
   const settings=element('details',null,'composer-model');
   const pill=element('summary');
   const menu=element('div',null,'composer-menu');
-  const model=field(menu,'本次使用的模型 ID',input('model',current.model));
-  model.placeholder=target?.model || '账号默认';
-  const levels=[['','中等'],['minimal','最低'],['low','低'],['medium','中等'],['high','高'],['xhigh','最高']];
-  const effort=field(menu,'推理强度',select(levels,current.effort));
+  const levels=[['minimal','极简'],['low','轻度'],['medium','中等'],['high','深度'],['xhigh','极限']];
+  const model= input('model',current.model);
+  model.placeholder='或输入自定义模型 ID';
+  model.setAttribute('aria-label','本次使用的模型 ID');
+  const modelsByKind={
+    brain:['gpt-6.2-sol','gpt-6.2-astra','gpt-6.1-terra','gpt-6.1-sol'],
+    codex:['gpt-6.2-sol','gpt-6.2-astra','gpt-6.1-terra','gpt-6.1-sol'],
+    agy:['gemini-4-hydrogen-medium','gemini-4-hydrogen-high','claude-opus-5-5-medium'],
+    codebuddy:['hy4std','hy4flash-free','hy4flash','minimax-m4','deepseek-v4.1-flash']
+  };
+  const preset=Object.values(providers).find(item=>item.endpoint && item.endpoint===target?.endpoint);
+  const options=[...new Set([target?.model,preset?.model,...(modelsByKind[target?.kind] || [])].filter(Boolean))];
+  const supportsEffort=()=>Boolean(modelsByKind[target?.kind] || /(?:gpt-[56]|o[13]|gemini-[234]|sonnet|opus|reasoner|thinking)/i
+    .test(model.value || target?.model || ''));
+  let effort=current.effort;
+  const modelLabel=()=>model.value.trim() || target?.model || '账号默认';
+  const effortLabel=()=>levels.find(([value])=>value===effort)?.[1] || '中等';
   function updateModel() {
-    modelDraft.set(id,{model:model.value.trim(),effort:effort.value});
-    pill.textContent='ϟ  '+(model.value.trim() || target?.model || '账号默认')+'　'+levels.find(([value])=>value===effort.value)?.[1]+'  ⌄';
+    modelDraft.set(id,{model:model.value.trim(),effort});
+    pill.textContent=(supportsEffort()?'ϟ  ':'')+modelLabel()+(supportsEffort()?'　'+effortLabel():'')+'  ⌄';
   }
-  model.oninput=effort.onchange=updateModel;
+  function strength() {
+    const choice=button(modelLabel()+' '+effortLabel()+'　›',chooseModel,'model-switch');
+    const line=element('div',null,'effort-line');
+    for (const [value,label] of levels) {
+      const item=button(label,()=>{effort=value;updateModel();strength();},'effort-option');
+      item.setAttribute('aria-pressed',String((effort || 'medium')===value));
+      line.append(item);
+    }
+    menu.replaceChildren(choice,line);
+  }
+  function chooseModel() {
+    const title=supportsEffort() ? button('‹ 返回强度调节',strength,'quiet-button') : element('strong','选择模型');
+    const list=element('div',null,'model-options');
+    for (const value of ['',...options]) {
+      const item=button((model.value===value ? '●  ' : '○  ')+(value || '账号默认'),()=>{
+        model.value=value;
+        updateModel();
+        if (supportsEffort()) strength();
+        else settings.open=false;
+      },'model-option');
+      list.append(item);
+    }
+    menu.replaceChildren(title,list,model);
+  }
+  model.oninput=updateModel;
   updateModel();
   settings.append(pill,menu);
+  settings.ontoggle=()=>{if(settings.open) (supportsEffort()?strength:chooseModel)();};
   settings.addEventListener('focusout',event=>{
     if (event.relatedTarget && !settings.contains(event.relatedTarget)) settings.open=false;
   });
@@ -439,7 +477,7 @@ function buildComposer(inOffice) {
     try {
       const task=await api('/api/tasks',{prompt:prompt.value,agentId:id,project:inOffice ? '总控' : project,
         projectId:inOffice ? undefined : projectId || undefined,threadId:inOffice ? undefined : selectedThread || undefined,
-        model:model.value.trim() || undefined,effort:effort.value || undefined});
+        model:model.value.trim() || undefined,effort:supportsEffort() ? effort || undefined : undefined});
       prompt.value='';
       if (!inOffice && selectedThread) selectedThread=task.id;
       await refresh();

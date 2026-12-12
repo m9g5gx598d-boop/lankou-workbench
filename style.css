@@ -247,3 +247,12 @@ main[data-page=chat] #page{display:flex;min-height:0;padding:0}
 .desktop-glyph{display:block;width:19px;height:19px}
 .windowbar .desktop-glyph{width:20px;height:20px;margin:auto}
 nav i{flex:0 0 19px}
+.composer-menu{width:286px}
+.composer-menu .model-switch,.composer-menu .model-option{width:100%;border:0;text-align:left;padding:5px 7px}
+.composer-menu .model-switch{font-weight:600}
+.model-options{max-height:205px;overflow:auto;margin:5px 0}
+.model-options button{display:block;font-size:12px}
+.model-options button:hover,.composer-menu .model-switch:hover{background:var(--button)}
+.effort-line{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;margin-top:8px}
+.effort-option{border:0;background:var(--bg);padding:5px 2px;font-size:12px}
+.effort-option[aria-pressed="true"]{background:var(--blue);color:white}

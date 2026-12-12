@@ -139,6 +139,11 @@ try {
   await evaluate("document.querySelector('#dialog-close').click(); true");
   await evaluate("document.querySelector('[data-page=chat]').click(); true");
   await check(()=>evaluate("!document.querySelector('#workflow').hidden && Boolean(document.querySelector('.chat-layout .native-composer'))"),'brain workflow and chat composer');
+  await evaluate("document.querySelector('.composer-model summary').click(); true");
+  await check(()=>evaluate("document.querySelectorAll('.effort-option').length===5"),'native-style five-stage reasoning picker');
+  await evaluate("document.querySelector('.model-switch').click(); true");
+  await check(()=>evaluate("Boolean(document.querySelector('.model-options button'))"),'model switch opens within the same popover');
+  await evaluate("document.querySelector('.composer-model').open=false; true");
   await screenshot('brain-chat');
   const endpoint='http://127.0.0.1:'+mock.address().port+'/chat/completions';
   await api('/api/projects',{name:'演示'});
