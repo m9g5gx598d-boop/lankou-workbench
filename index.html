@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lankou-工作台</title><link rel="stylesheet" href="style.css"><script src="renderer.js" defer></script>
+</head>
+<body>
+<div class="intro" id="intro">
+  <iframe id="intro-film" src="assets/intro.html" title="工作台原版开场动画" sandbox="allow-scripts"></iframe>
+  <button id="enter">跳过开场</button>
+</div>
+<header class="windowbar">
+  <button id="toggle-sidebar" type="button" aria-label="折叠侧栏" title="折叠侧栏">◫</button>
+  <strong id="window-title">Lankou-工作台</strong>
+  <div class="toolbar">
+    <button id="replay-intro" type="button" aria-label="开场动画" title="开场动画">✦</button>
+    <button id="settings" type="button" aria-label="设置" title="设置">⚙</button>
+    <button id="open-files" type="button" aria-label="产出文件" title="产出文件">▤</button>
+  </div>
+</header>
+<aside class="sidebar">
+  <div class="brand"><img src="assets/LankouLogo.png" alt=""><div><strong>Lankou-工作台</strong><small>AI 多智能体总控</small></div></div>
+  <h2 class="nav-heading">工作台</h2>
+  <nav aria-label="工作台">
+    <button data-page="chat"><i>▱</i>对话中心</button>
+    <button data-page="skills"><i>◈</i>技能中心</button>
+    <button data-page="office"><i>◇</i>像素办公室</button>
+    <button data-page="schedule"><i>◷</i>定时任务</button>
+    <button data-page="mobile"><i>▯</i>小助理</button>
+  </nav>
+  <section class="rooms"><h2>Agent 团队</h2><div id="agents-nav"></div><button id="quick-add-agent"><i>＋</i>添加 Agent</button></section>
+  <section class="rooms"><h2>项目与任务</h2><div id="projects"></div><button id="add-project"><i>＋</i>新建工作间</button></section>
+</aside>
+<main>
+<header class="top"><div><h1 id="page-title">大脑 · 总控</h1><p id="page-subtitle">连接中</p></div><button id="context-settings" type="button">人格与业务流程</button></header>
+<section role="status" id="notice" aria-live="polite"></section>
+<div id="page"></div>
+</main>
+<aside id="file-panel" class="produced" hidden><div class="row task-status"><h2>产出文件</h2><button id="close-files" aria-label="关闭产出文件">×</button></div><div id="file-content"></div></aside>
+<dialog id="dialog"><div id="dialog-content"></div><button id="dialog-close">关闭</button></dialog>
+</body></html>

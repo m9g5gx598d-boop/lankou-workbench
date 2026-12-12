@@ -1,0 +1,72 @@
+const { app, BrowserWindow, session, shell } = require('electron');
+const { spawn } = require('node:child_process');
+const { randomBytes } = require('node:crypto');
+const { join } = require('node:path');
+const { createInterface } = require('node:readline');
+
+let service;
+if (!app.requestSingleInstanceLock()) app.quit();
+
+function launchService(key) {
+  const data = join(app.getPath('userData'), 'workbench');
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', WORKBENCH_ACCESS_TOKEN: key, WORKBENCH_PORT: '0', WORKBENCH_DATA: data };
+  service = spawn(process.execPath, [join(app.getAppPath(), 'server.mjs')], {
+    stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true, env
+  });
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('本地工作台服务未能启动。')), 15000);
+    const lines = createInterface({ input: service.stdout });
+    service.once('error', reject);
+    service.once('exit', () => reject(new Error('本地工作台服务已退出。')));
+    lines.on('line', line => {
+      if (/^http:\/\/127\.0\.0\.1:\d+$/.test(line)) {
+        clearTimeout(timer);
+        resolve(line);
+      }
+    });
+  });
+}
+
+app.whenReady().then(async () => {
+  if (!app.hasSingleInstanceLock()) return;
+  const key = randomBytes(32).toString('hex');
+  const origin = await launchService(key);
+  const isolated = session.fromPartition('persist:lankou-workbench');
+  isolated.webRequest.onBeforeSendHeaders({ urls: ['http://127.0.0.1/*'] }, (details, callback) => {
+    const headers = { ...details.requestHeaders };
+    if (new URL(details.url).origin === origin) headers['X-Workbench-Token'] = key;
+    callback({ requestHeaders: headers });
+  });
+  isolated.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    callback(permission === 'notifications' && new URL(details.requestingUrl).origin === origin);
+  });
+  function createWindow() {
+    const win = new BrowserWindow({
+      width: 1200, height: 840, minWidth: 850, minHeight: 640, backgroundColor: '#0b1020',
+      icon: join(app.getAppPath(), 'assets', 'LankouLogo.png'),
+      webPreferences: { session: isolated, contextIsolation: true, nodeIntegration: false, sandbox: true }
+    });
+    win.webContents.on('will-navigate', (event, url) => {
+      if (new URL(url).origin !== origin) event.preventDefault();
+    });
+    win.webContents.setWindowOpenHandler(({ url }) => {
+      const target = new URL(url);
+      if (target.origin === 'https://github.com' && ['/search', '/chenhg5/cc-connect'].includes(target.pathname)) {
+        void shell.openExternal(target.href);
+      }
+      return { action: 'deny' };
+    });
+    void win.loadURL(origin);
+  }
+  createWindow();
+  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+  });
+}).catch(error => {
+  require('electron').dialog.showErrorBox('Lankou-工作台', error.message);
+  app.quit();
+});
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('before-quit', () => service?.kill());

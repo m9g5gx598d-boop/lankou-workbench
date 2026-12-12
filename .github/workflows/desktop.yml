@@ -1,0 +1,54 @@
+name: Build workbench installers
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify the two Node.js runtimes
+        run: |
+          version=v24.24.0
+          base=https://nodejs.org/dist/$version
+          mkdir -p "$RUNNER_TEMP/lankou-node"
+          cd "$RUNNER_TEMP/lankou-node"
+          curl -fsSLO "$base/SHASUMS256.txt"
+          for arch in arm64 x64; do
+            archive="node-$version-darwin-$arch.tar.gz"
+            curl -fsSLO "$base/$archive"
+            grep "  $archive$" SHASUMS256.txt | shasum -a 256 -c -
+            tar -xzf "$archive"
+          done
+      - name: Build and check native installer
+        run: |
+          node_root="$RUNNER_TEMP/lankou-node"
+          ./macos/build-mac.sh "$node_root/node-v24.24.0-darwin-arm64/bin/node" "$node_root/node-v24.24.0-darwin-x64/bin/node" "$node_root/node-v24.24.0-darwin-arm64/LICENSE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lankou-macos-universal
+          path: macos/dist/*.dmg
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist:win -- --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lankou-windows-x64
+          path: dist/*Setup.exe
+          if-no-files-found: error

@@ -1,0 +1,67 @@
+{
+  "name": "lankou-workbench",
+  "version": "0.1.0",
+  "description": "Lankou Workbench cross-platform desktop preview",
+  "license": "MIT",
+  "author": "Lankou Studio",
+  "private": true,
+  "main": "desktop.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test smoke.test.mjs",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "^26.12.0"
+  },
+  "build": {
+    "appId": "studio.lankou.workbench",
+    "productName": "Lankou Workbench",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "desktop.cjs",
+      "renderer.js",
+      "style.css",
+      "index.html",
+      "server.mjs",
+      "assets/**",
+      "package.json",
+      "LICENSE"
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/AppIcon.icns",
+      "category": "public.app-category.productivity"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/WindowsIcon.png",
+      "signAndEditExecutable": false,
+      "artifactName": "Lankou-Workbench-${version}-Windows-${arch}-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "createDesktopShortcut": true
+    }
+  }
+}
