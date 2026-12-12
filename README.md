@@ -6,7 +6,7 @@
 
 在对话中心给「大脑」下达任务，大脑根据员工职责拆解并派单。你可以在同一个窗口查看各员工的任务、进度和产出，也可以在像素办公室里点击人物或信封查看详情。
 
-[下载 macOS 版](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.1/Lankou-Workbench-macOS-Universal.dmg) · [下载 Windows x64 版](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.1/Lankou-Workbench-0.1.1-Windows-x64-Setup.exe) · [查看发布说明](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/tag/v0.1.1)
+[下载 macOS 版](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.2/Lankou-Workbench-macOS-Universal.dmg) · [下载 Windows x64 版](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.2/Lankou-Workbench-0.1.2-Windows-x64-Setup.exe) · [查看发布说明](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/tag/v0.1.2)
 
 ![macOS 原生端的像素办公室，左侧是 Agent 团队，右侧是角色、工位和休息区](docs/images/macos-pixel-office.jpg)
 
@@ -35,12 +35,20 @@
 
 ![macOS 原生端添加 Agent 的厂商列表和自定义配置表单](docs/images/macos-add-agent.jpg)
 
+### 连接微信
+
+打开侧栏「小助理」，按页面提示完成桥接配置后，用手机微信扫码绑定。绑定后先给小助理发送一条消息，再回到工作台发送测试提醒。
+
+![Mac 原生端小助理页面，显示微信连接状态、发送测试消息及任务完成通知](docs/images/macos-wechat.jpg)
+
+*截图展示 Mac 原生端已绑定后的界面。扫码二维码由每位使用者在自己的工作台生成。*
+
 ## 系统与安装
 
 | 平台 | 下载 | 说明 |
 | --- | --- | --- |
-| macOS 14 及以上 | [通用 DMG](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.1/Lankou-Workbench-macOS-Universal.dmg) | SwiftUI 原生版，支持 Apple 芯片和 Intel。打开 DMG 后将应用拖到「应用程序」。 |
-| Windows x64 | [安装程序](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.1/Lankou-Workbench-0.1.1-Windows-x64-Setup.exe) | 运行 EXE 安装。已在 Windows 测试机实际安装并验证右键菜单、项目导航、扫码弹窗与办公室派单。 |
+| macOS 14 及以上 | [通用 DMG](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.2/Lankou-Workbench-macOS-Universal.dmg) | SwiftUI 原生版，支持 Apple 芯片和 Intel。打开 DMG 后将应用拖到「应用程序」。 |
+| Windows x64 | [安装程序](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.2/Lankou-Workbench-0.1.2-Windows-x64-Setup.exe) | 运行 EXE 安装。已在 Windows 测试机实际安装并验证右键菜单、项目导航、扫码弹窗与办公室派单。 |
 
 当前版本是预发布。Windows 安装包未做代码签名，macOS 安装包未做 Apple 公证。连接模型需要自己的账号、订阅或 API 密钥，费用由相应厂商决定。
 
