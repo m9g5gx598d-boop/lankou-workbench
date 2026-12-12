@@ -6,11 +6,18 @@
 
 Send a request to the supervisor in the chat center. It breaks down the work and assigns subtasks based on each agent's role. Follow progress and find deliverables from the same app, or click a character or envelope in the Pixel Office for details.
 
-[Download for macOS](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.2/Lankou-Workbench-macOS-Universal.dmg) · [Download for Windows x64](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.2/Lankou-Workbench-0.1.2-Windows-x64-Setup.exe) · [Release notes](docs/releases/v0.1.2.en.md)
+[Download for macOS](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.3/Lankou-Workbench-macOS-Universal.dmg) · [Download for Windows x64](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.3/Lankou-Workbench-0.1.3-Windows-x64-Setup.exe) · [Release notes](docs/releases/v0.1.3.en.md)
 
 ![Pixel Office in the native macOS app, with the agent team on the left and workstations and lounge areas on the right](docs/images/macos-pixel-office.jpg)
 
 *Screenshots show the native macOS app. The task assignment screenshot uses demo data.*
+
+## First launch
+
+1. Name your first local workspace. The community edition has a separate profile and leaves previous profiles in place.
+2. Opt into local CLI access if you already have Codex installed and signed in. For an API connection, right-click the Brain after setup. Choose API, enter your own endpoint, model ID and key, test and save.
+3. Choose whether to add five agent templates. Access to local project history, session summaries and external schedules is off by default.
+4. Configure your agents. For phone alerts, open Assistant, follow the installation prompts and scan your own WeChat code. Message the assistant before testing notifications.
 
 ## Core features
 
@@ -39,16 +46,16 @@ Select **添加 Agent** (Add Agent) in the sidebar, pick a provider or choose th
 
 Open **小助理** (Assistant) in the sidebar and follow the prompts to set up the bridge. Pair using the QR code in WeChat, then message the assistant before sending a test alert from the workbench.
 
-![WeChat pairing status, test message, and task completion alerts in the native macOS app](docs/images/macos-wechat.jpg)
+![WeChat setup before pairing in the native macOS app](docs/images/macos-wechat.jpg)
 
-*The screenshot shows the native macOS app after pairing. Generate your own pairing code from your copy of the app.*
+*The screenshot shows the native macOS app before pairing with demonstration data. Generate your own pairing code from your copy of the app.*
 
 ## Install
 
 | Platform | Download | Instructions |
 | --- | --- | --- |
-| macOS 14 or later | [Universal DMG](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.2/Lankou-Workbench-macOS-Universal.dmg) | Native SwiftUI app for Apple silicon and Intel. Open the DMG and drag the app into Applications. |
-| Windows x64 | [Installer](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.2/Lankou-Workbench-0.1.2-Windows-x64-Setup.exe) | Run the EXE. Installation, right-click menus, project navigation, the WeChat QR dialog, and Pixel Office task assignment were exercised on a Windows test machine. |
+| macOS 14 or later | [Universal DMG](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.3/Lankou-Workbench-macOS-Universal.dmg) | Native SwiftUI app for Apple silicon and Intel. Open the DMG and drag the app into Applications. |
+| Windows x64 | [Installer](https://github.com/m9g5gx598d-boop/lankou-workbench/releases/download/v0.1.3/Lankou-Workbench-0.1.3-Windows-x64-Setup.exe) | Run the EXE. Installation, right-click menus, project navigation, the WeChat QR dialog, and Pixel Office task assignment were exercised on a Windows test machine. |
 
 This is a pre-release. The Windows installer is unsigned and the macOS installer is not notarized. Model providers may require their own accounts, subscriptions, or API keys and set their own fees.
 
