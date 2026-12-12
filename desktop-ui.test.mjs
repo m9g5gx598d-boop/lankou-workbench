@@ -99,9 +99,19 @@ try {
   await evaluate("document.querySelector('[data-page=office]').click(); true");
   const pose=()=>evaluate(`document.querySelector(${selector})?.dataset.pose`);
   await check(async()=>await pose()==='seated-lounge','employee starts seated in lounge');
-  await evaluate(`window.testActor=document.querySelector(${selector}); true`);
+  await evaluate(`(() => {
+    window.testActor=document.querySelector(${selector});
+    window.routeTrace=[];
+    const report = () => {
+      const item = [window.testActor.dataset.pose,window.testActor.style.left,window.testActor.style.top];
+      if (window.routeTrace.at(-1)?.[0] !== item[0]) window.routeTrace.push(item);
+    };
+    new MutationObserver(report).observe(window.testActor,{attributes:true,attributeFilter:['data-pose']});
+    return true;
+  })()`);
   await evaluate(`(() => {const input=document.querySelector('.office-conversation textarea'); input.value='执行办公室验收'; input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})); return true; })()`);
-  await check(async()=>await pose()==='walking','employee walks after dispatch');
+  await check(()=>evaluate("window.testActor.getAttribute('aria-label').includes('运行中')"),'brain dispatched an active task');
+  await check(()=>evaluate("window.routeTrace.some(entry=>entry[0]==='walking')"),'employee walks after dispatch',20000);
   const frames=new Set();
   for(let i=0;i<14;i++) {
     const sample=await evaluate(`[window.testActor===document.querySelector(${selector}), window.testActor.querySelectorAll('img').length, window.testActor.querySelector('img').getAttribute('src')]`);
@@ -111,8 +121,8 @@ try {
     await sleep(90);
   }
   assert.ok(frames.size>1);
-  await check(async()=>await pose()==='collecting','employee collects task at boss office',35000);
-  assert.deepEqual(await evaluate('[window.testActor.style.left,window.testActor.style.top]'),['33.8%','33.4%']);
+  const handoff = await check(()=>evaluate("window.routeTrace.find(entry=>entry[0]==='collecting')"),'employee collects task at boss office',45000);
+  assert.deepEqual(handoff.slice(1),['33.8%','33.4%']);
   await check(async()=>await pose()==='seated-desk','employee returns and sits at desk',30000);
   await evaluate("document.querySelector('.task-envelope:not([hidden])').click(); true");
   await check(()=>evaluate("!document.querySelector('.office-panel').hidden && document.querySelector('.office-panel').textContent.includes('验收办公室派单')"),'envelope opens assigned task');

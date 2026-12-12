@@ -46,7 +46,7 @@ app.whenReady().then(async () => {
     const win = new BrowserWindow({
       width: 1200, height: 840, minWidth: 850, minHeight: 640, backgroundColor: '#0b1020',
       icon: join(app.getAppPath(), 'assets', 'LankouLogo.png'),
-      webPreferences: { session: isolated, contextIsolation: true, nodeIntegration: false, sandbox: true }
+      webPreferences: { session: isolated, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false }
     });
     win.webContents.on('will-navigate', (event, url) => {
       if (new URL(url).origin !== origin) event.preventDefault();

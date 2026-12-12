@@ -271,7 +271,7 @@ function renderChat() {
   const steps = element('div',null,'steps');
   if (agentId === 'brain') {
     for (const item of ['1. 需求接收','2. 任务拆解','3. 人格职责匹配','4. 派单到工作间','5. 汇总留痕']) {
-      steps.append(element('span',item,'tag'));
+      steps.append(button(item,()=>editor(data.agents.find(agent=>agent.id==='brain')),'tag'));
     }
   }
   const form = element('form');
@@ -325,8 +325,10 @@ function renderTasks() {
   const room = currentProject();
   const thread = room?.items.find(item => item.id === selectedThread);
   if (thread && thread.source !== 'workbench') {
-    list.replaceChildren(element('div',thread.title,'prompt'),element('p',thread.preview || '暂无对话预览。','answer'),
-      element('span','原生会话','tag'));
+    const heading = element('div',null,'row task-status');
+    heading.append(element('strong','已同步原生会话上下文 · '+thread.title),
+      button('清除选中',()=>navigate('chat',room.name,agentId,room.id)));
+    list.replaceChildren(heading,element('p',thread.preview || '暂无对话预览。','answer'));
     return;
   }
   const visible = new Set();
@@ -356,6 +358,8 @@ const officePeople = new Map();
 const officeFrames = new Map();
 let officeScene;
 let officeAnimation;
+let previousOfficeFrame;
+let officeTime = 0;
 let passage;
 let officePanel;
 let officeRecent;
@@ -382,15 +386,23 @@ function positionActor(person, [x, y]) {
   person.actor.style.zIndex = String(Math.round(y * 1000));
 }
 
-function animateOffice(now) {
+function animateOffice(frameTime) {
   officeAnimation = undefined;
-  if (page !== 'office' || !officeScene?.isConnected) return;
+  if (page !== 'office' || !officeScene?.isConnected) {
+    previousOfficeFrame = undefined;
+    return;
+  }
+  officeTime += Math.min(100,frameTime - (previousOfficeFrame ?? frameTime));
+  previousOfficeFrame = frameTime;
+  const now = officeTime;
+  const anyTask = [...officePeople.values()].some(member => member.task);
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   for (const person of officePeople.values()) {
     if (person.steps && person.stepStart == null) person.stepStart = now;
     if (person.steps) {
       let step = person.steps[person.stepIndex];
       let elapsed = now - person.stepStart;
-      const hold = item => item.to[2]?.activity && person.task ? 0 : item.hold;
+      const hold = item => item.to[2]?.activity && anyTask ? 0 : item.hold;
       while (step && elapsed >= step.duration + hold(step)) {
         person.stepStart += step.duration + hold(step);
         step = person.steps[++person.stepIndex];
@@ -414,8 +426,6 @@ function animateOffice(now) {
       passage = undefined;
       person.nextBreak = now + 6000 + Math.random() * 11000;
     }
-    const anyTask = [...officePeople.values()].some(member => member.task);
-    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (person.index < 0) {
       if (!passage && !anyTask && !reduceMotion && now >= person.nextBreak) {
         const leisure = leisureRoute(person.index, person.lastBreak);
@@ -500,7 +510,7 @@ function updateOfficePeople() {
       actor.append(pic);
       officeScene.append(actor, envelope);
       person = { actor, envelope, pic, costume, source, index, location: 'lounge',
-        nextBreak: performance.now() + (index < 0 ? 11000 : 6500 + index * 2200) + Math.random() * 4000 };
+        nextBreak: officeTime + (index < 0 ? 11000 : 6500 + index * 2200) + Math.random() * 4000 };
       officePeople.set(worker.id, person);
       if (index < 0) {
         actor.classList.add('office-brain');
@@ -898,11 +908,11 @@ function navigate(next, room = '总控', targetAgent = 'brain', roomId = '', thr
   if (next === 'chat') agentId = targetAgent;
   const member = data.agents.find(agent => agent.id === agentId);
   $('#window-title').textContent = page === 'chat' ? member?.name || 'Lankou-工作台' : titles[page][0];
-  $('#page-title').textContent = page === 'chat' ? project !== '总控' ? project : agentId === 'brain' ? '大脑 · 总控' : '直接对话' : titles[page][0];
+  $('#page-title').textContent = page === 'chat' ? project !== '总控' ? project : agentId === 'brain' ? '大脑 · 总控' : '直接对话（未选项目）' : titles[page][0];
   $('#page-title').parentElement.hidden = page === 'office';
   view.parentElement.classList.toggle('office-page', page === 'office');
   $('#page-subtitle').textContent = page === 'chat' ? data.agents.length ? '本地服务已连接' : '正在连接本地服务…' : titles[page][1];
-  $('#context-settings').hidden = page !== 'chat';
+  $('#context-settings').hidden = page !== 'chat' || agentId !== 'brain';
 
   view.replaceChildren();
   notice('');

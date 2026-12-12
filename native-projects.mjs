@@ -1,14 +1,16 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { createInterface } from 'node:readline';
 import { basename, isAbsolute, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 function query(dbPath, sql) {
   let db;
   try {
-    db = new DatabaseSync(dbPath, { readOnly: true });
+    const walReady = existsSync(dbPath + '-wal') && existsSync(dbPath + '-shm');
+    const filename = walReady ? dbPath : pathToFileURL(dbPath).href + '?mode=ro&immutable=1';
+    db = new DatabaseSync(filename, { readOnly: true });
     return db.prepare(sql).all();
   } catch { return []; }
   finally { db?.close(); }
@@ -64,15 +66,22 @@ export async function readNativeProjects(home) {
     id:'codex:' + row.id, title:row.title, path:row.cwd, source:'codex',
     updated:new Date((Number(row.updated_at) || 0) * 1000).toISOString()
   }));
-  const agy = query(join(home,'.gemini','antigravity','conversation_summaries.db'),
-    'SELECT conversation_id,title,preview,workspace_uris,last_modified_time FROM conversation_summaries WHERE killed = 0 ORDER BY last_modified_time DESC LIMIT 80').map(row => {
-    let path = '';
-    try { path = folderFromUri(JSON.parse(row.workspace_uris)[0]); } catch {}
-    return {
-      id:'agy:' + row.conversation_id, title:row.title || row.preview || row.conversation_id,
-      preview:row.preview || '', path, updated:row.last_modified_time, source:'antigravity'
-    };
-  });
+  const agyRooms = new Map();
+  for (const profile of ['antigravity','antigravity-cli']) {
+    const entries = query(join(home,'.gemini',profile,'conversation_summaries.db'),
+      'SELECT conversation_id,title,preview,workspace_uris,last_modified_time FROM conversation_summaries WHERE killed = 0 ORDER BY last_modified_time DESC LIMIT 80');
+    for (const row of entries) {
+      const id = 'agy:' + row.conversation_id;
+      if (agyRooms.has(id)) continue;
+      let path = '';
+      try { path = folderFromUri(JSON.parse(row.workspace_uris)[0]); } catch {}
+      agyRooms.set(id,{
+        id, title:row.title || row.preview || row.conversation_id,
+        preview:row.preview || '', path, updated:row.last_modified_time, source:'antigravity'
+      });
+    }
+  }
+  const agy = [...agyRooms.values()];
   const codebuddy = await codeBuddySessions(home);
   return { codex, agy, codebuddy };
 }
