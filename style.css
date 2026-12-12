@@ -141,3 +141,6 @@ body.sidebar-hidden .sidebar{visibility:hidden}
 .office-panel{position:static;min-height:0;flex:none;align-self:stretch}
 .office-floor .office-card{min-height:300px}
 .office-floor .office{min-width:0}
+
+.agent-market .vendor{display:flex;align-items:center;gap:9px;min-height:54px;text-align:left}
+.agent-market .vendor img{width:25px;height:25px;object-fit:contain;border-radius:5px}

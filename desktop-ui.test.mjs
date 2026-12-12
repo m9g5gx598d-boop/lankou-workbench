@@ -117,6 +117,13 @@ try {
   await check(()=>evaluate("document.querySelector('.skill-detail')?.textContent.match(/^---/m)?.[0]"),'real GitHub SKILL.md is shown in the app',25000);
   await evaluate("document.querySelector('#dialog-close').click(); true");
   console.log('Skill center lists recommendations and previews a real GitHub SKILL.md.');
+  await evaluate("document.querySelector('#quick-add-agent').click(); true");
+  await check(()=>evaluate("document.querySelector('.agent-market')?.textContent.includes('自定义添加')"),'vendor market and custom agent entry');
+  await evaluate("[...document.querySelectorAll('.vendor')].find(item=>item.textContent==='豆包').click(); true");
+  await check(()=>evaluate("document.querySelector('#dialog-content h2').textContent.includes('豆包 · 添加 Agent')"),'vendor-specific setup');
+  assert.equal(await evaluate("document.querySelector('#dialog-content select').parentElement.hidden"),true);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('#dialog-content select')[1].options].map(item=>item.textContent)"),['API','本机 CLI']);
+  await evaluate("document.querySelector('#dialog-close').click(); true");
   const endpoint='http://127.0.0.1:'+mock.address().port+'/chat/completions';
   await api('/api/projects',{name:'演示'});
   await api('/api/agents',{id:'brain',name:'大脑',kind:'api',endpoint,apiKey:'test-key',model:'brain'});

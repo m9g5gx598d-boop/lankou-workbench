@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -102,6 +102,17 @@ export function createSkills(python, pythonLauncher = false) {
     return {content:Buffer.from(file.content,'base64').toString('utf8').slice(0,65000)};
   }
 
+  async function installedDetail(name) {
+    if (typeof name!=='string' || !validPart(name) || name.startsWith('.')) throw Error('无效的本机技能名称。');
+    const file=await open(join(shelf,name,'SKILL.md'),'r').catch(()=>null);
+    if (!file) throw Error('找不到本机的 SKILL.md。');
+    try {
+      const buffer=Buffer.alloc(65000);
+      const {bytesRead}=await file.read(buffer,0,buffer.length,0);
+      return {content:buffer.toString('utf8',0,bytesRead)};
+    } finally { await file.close(); }
+  }
+
   const run = (script,args) => exec(python,[...(pythonLauncher ? ['-3'] : []),script,...args],
     {timeout:75000,windowsHide:true,maxBuffer:512000,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
 
@@ -123,7 +134,6 @@ export function createSkills(python, pythonLauncher = false) {
   async function prepare(input) {
     if (!inspectionEnabled) throw Error('本机需要 Codex 技能安装器、Python 和 SkillScan 才能执行安装。');
     const skill=skillLocation(input);
-    if (skill.path==='.') throw Error('请选择仓库里的技能目录。');
     if (existsSync(join(shelf,skill.name))) throw Error('已安装同名技能，保留现有版本。');
     await mkdir(shelf,{recursive:true});
     const staging=await mkdtemp(join(shelf,'.lankou-skill-'));
@@ -152,5 +162,5 @@ export function createSkills(python, pythonLauncher = false) {
     } finally { if (!retained) await rm(staging,{recursive:true,force:true}); }
   }
 
-  return {status,search,repository,detail,prepare,confirm};
+  return {status,search,repository,detail,installedDetail,prepare,confirm};
 }

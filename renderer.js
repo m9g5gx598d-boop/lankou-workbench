@@ -686,16 +686,58 @@ function renderOffice() {
   if (officeAnimation === undefined) officeAnimation = requestAnimationFrame(animateOffice);
   if (data.agents.length > desks.length + 1) view.append(element('p','其余员工的进度可在对话中心查看。','muted'));
 }
-function editor(existing) {
+function openAgentMarket() {
+  const grid=element('div',null,'grid agent-market');
+  const vendorCards=[
+    ['openai','OpenAI / Codex','chatgpt'],['antigravity','Google Antigravity','gemini'],
+    ['workbuddy','WorkBuddy Code','workbuddy'],['gemini','Gemini','gemini'],
+    ['doubao','豆包','doubao'],['anthropic','Anthropic / Claude Code',null],
+    ['deepseek','DeepSeek',null],['qwen','通义千问',null],['custom','自定义添加',null]
+  ];
+  for (const [id,title,logo] of vendorCards) {
+    const item=button('',()=>editor(undefined,id),'vendor');
+    const icon=element('img');
+    icon.src=logo ? 'assets/logos/'+logo+'.png' : 'assets/LankouLogo.png';
+    icon.alt='';
+    item.append(icon,element('strong',title));
+    grid.append(item);
+  }
+  modal('添加 Agent',grid);
+}
+
+function editor(existing, chosenProvider) {
   const form = element('form');
-  const defaultProvider = Object.entries(providers).find(([,p]) =>
+  const defaultProvider = chosenProvider || Object.entries(providers).find(([,p]) =>
     (p.endpoint && p.endpoint === existing?.endpoint) || (p.cli && p.cli === existing?.kind)
   )?.[0] || 'custom';
   const provider = field(form,'厂商',select(Object.entries(providers).map(([id,p])=>[id,p.label]),defaultProvider));
-  const kind = field(form, '接入方式', select([['api','API'],['cli','本机 CLI']],existing && existing.kind !== 'api' ? 'cli' : 'api'));
-  const name = field(form,'显示名称',input('name',existing?.name));
+  const kind = field(form, '接入方式', select([['api','API'],['cli','本机 CLI']],
+    (existing && existing.kind !== 'api') || (chosenProvider && !providers[defaultProvider].endpoint && providers[defaultProvider].cli) ? 'cli' : 'api'));
+  const name = field(form,'显示名称',input('name',existing?.name || (chosenProvider && chosenProvider !== 'custom' ? providers[defaultProvider].label : '')));
   const model = field(form,'模型 ID',input('model',existing?.model));
-  const endpoint = field(form,'Chat Completions 接口地址',input('endpoint',existing?.endpoint,'url'));
+  const presets = element('datalist');
+  presets.id='vendor-models';
+  model.setAttribute('list',presets.id);
+  model.parentElement.append(presets);
+  const modelChoices = {
+    openai:['gpt-6.2-sol','gpt-6.2-astra','gpt-6.1-terra','gpt-6.1-sol'],
+    antigravity:['gemini-4-hydrogen-medium','gemini-4-hydrogen-high','claude-opus-5-5-medium'],
+    workbuddy:['hy4std','hy4flash-free','hy4flash','minimax-m4','deepseek-v4.1-flash'],
+    gemini:['gemini-2.5-pro','gemini-2.5-flash','gemini-2.5-flash-lite'],
+    doubao:['doubao-1-5-pro-32k','doubao-1-5-thinking-pro'],
+    deepseek:['deepseek-chat','deepseek-reasoner'],
+    qwen:['qwen-plus','qwen-max','qwen-turbo']
+  };
+  function updatePresets() {
+    presets.replaceChildren(...(modelChoices[provider.value] || []).map(id=>{
+      const option=element('option');
+      option.value=id;
+      return option;
+    }));
+  }
+  if (chosenProvider && chosenProvider !== 'custom') provider.parentElement.hidden = true;
+  updatePresets();
+  const endpoint = field(form,'Chat Completions 接口地址',input('endpoint',existing?.endpoint || providers[defaultProvider].endpoint || '','url'));
   const key = field(form,'API Key' + (existing?.hasKey ? '（留空保留）' : ''),input('key','','password'));
   key.autocomplete = 'off';
   const cliPath = field(form,'可执行文件绝对路径',input('path',existing?.executable));
@@ -721,6 +763,7 @@ function editor(existing) {
   provider.onchange = () => {
     if (!existing && !name.value) name.value = provider.value === 'custom' ? '' : providers[provider.value].label;
     endpoint.value = providers[provider.value].endpoint || '';
+    updatePresets();
   };
   kind.onchange = fields;
   fields();
@@ -744,7 +787,7 @@ function editor(existing) {
   const actions = element('div',null,'row');
   actions.append(test,submit);
   form.append(reply,actions);
-  modal(existing ? '编辑 ' + existing.name : '添加 Agent',form);
+  modal(existing ? existing.name + ' · 连接与人格设置' : (chosenProvider ? providers[chosenProvider].label + ' · 添加 Agent' : '添加 Agent'),form);
 }
 function renderAgents() {
   const grid = element('div', null, 'grid');
@@ -752,7 +795,7 @@ function renderAgents() {
     grid.append(card(element('h2',agent.name),element('p',agent.ready ? '已填写接入配置' : '待配置','tag'),
       element('p',agent.duties || '尚未填写职责。','muted'),button('编辑接入与职责',()=>editor(agent))));
   }
-  view.replaceChildren(button('＋ 添加 Agent',()=>editor(), 'primary full'),grid);
+  view.replaceChildren(button('＋ 添加 Agent',openAgentMarket, 'primary full'),grid);
 }
 function renderSchedule() {
   const panel = element('div',null,'row full');
@@ -847,7 +890,12 @@ async function renderSkills() {
     installed.replaceChildren(element('h2','已安装'));
     const list=element('div',null,'row');
     if (!status.installed.length) list.append(element('p','暂无已安装技能','muted'));
-    for (const name of status.installed) list.append(element('span',name,'tag'));
+    for (const name of status.installed) list.append(button(name,async()=>{
+      const content=element('pre','正在读取本机技能说明…','skill-detail');
+      modal(name,content);
+      try { content.textContent=(await api('/api/skills/installed-detail',{name})).content; }
+      catch(error) { content.textContent=error.message; }
+    },'tag'));
     installed.append(list);
   }
 
@@ -1075,7 +1123,7 @@ $('#context-settings').onclick = () => {
   if (agent) editor(agent);
 };
 $('#toggle-sidebar').onclick = () => document.body.classList.toggle('sidebar-hidden');
-$('#quick-add-agent').onclick = () => editor();
+$('#quick-add-agent').onclick = openAgentMarket;
 $('#replay-intro').onclick = () => {
   $('#intro-film').src = 'assets/intro.html';
   $('#intro').hidden = false;

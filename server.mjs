@@ -467,7 +467,7 @@ const server = createServer(async (req, res) => {
     });
     return res.end(content);
   }
-  if (req.method === 'POST' && ['/api/tasks','/api/tasks/cancel','/api/tasks/retry','/api/projects','/api/projects/delete','/api/projects/open','/api/files/open','/api/automations','/api/automations/toggle','/api/automations/run','/api/agents','/api/agents/test','/api/agents/delete','/api/skills/search','/api/skills/repository','/api/skills/detail','/api/skills/prepare','/api/skills/confirm'].includes(req.url)) {
+  if (req.method === 'POST' && ['/api/tasks','/api/tasks/cancel','/api/tasks/retry','/api/projects','/api/projects/delete','/api/projects/open','/api/files/open','/api/automations','/api/automations/toggle','/api/automations/run','/api/agents','/api/agents/test','/api/agents/delete','/api/skills/search','/api/skills/repository','/api/skills/detail','/api/skills/installed-detail','/api/skills/prepare','/api/skills/confirm'].includes(req.url)) {
     const allowedOrigins = [origin, 'http://localhost:' + port];
     if (req.headers.origin && !allowedOrigins.includes(req.headers.origin)) return json({}, 403);
     try {
@@ -479,6 +479,7 @@ const server = createServer(async (req, res) => {
       const parsed = JSON.parse(body);
       if (req.url === '/api/skills/search') return json(await skills.search(parsed.q));
       if (req.url === '/api/skills/repository') return json(await skills.repository(parsed.repo));
+      if (req.url === '/api/skills/installed-detail') return json(await skills.installedDetail(parsed.name));
       if (req.url === '/api/skills/detail') return json(await skills.detail(parsed));
       if (req.url === '/api/skills/prepare') return json(await skills.prepare(parsed));
       if (req.url === '/api/skills/confirm') return json(await skills.confirm(parsed.id));

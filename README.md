@@ -7,9 +7,11 @@
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
 | macOS 14 及以上 | `Lankou-Workbench-macOS-Universal.dmg` | 原生 SwiftUI 版，支持 Apple 芯片和 Intel。内置运行时，界面和已有功能沿用原版。 |
-| Windows x64 | `Lankou-Workbench-0.1.0-Windows-x64-Setup.exe` | Windows 移植预览，沿用工作台的开场、页面结构和像素素材。 |
+| Windows x64 | `Lankou-Workbench-0.1.0-Windows-x64-Setup.exe` | 初版 Windows 移植预览。后续版本见 Releases。 |
 
-Windows 预览提供对话派单、Agent 配置、项目管理、像素办公室、宠物互动、桌面通知、定时任务、产出文件面板以及 GitHub 技能搜索。Mac 原生版的悬浮桌宠、部分角色动作、技能内置安装、微信扫码与双向派单，以及各厂商原生聊天记录导入仍待移植。Windows 可配置已绑定的 cc-connect 项目接收任务提醒。配置说明见微信小助理页面。
+Windows 工作台使用与原版相同的开场素材、像素办公室与角色画面。选择员工后，侧栏显示该员工的本地项目及任务。已支持读取本机 Codex、Google Antigravity 和 WorkBuddy Code 的会话索引，原生会话以标题和摘要预览。原生数据留在本机，跨电脑传输需要单独迁移。
+
+小助理中点击「配置微信」可直接弹出二维码。若本机无桥接组件，应用会从 cc-connect 的公开发行页下载并校验固定版本。接收微信消息或发送测试提醒需要先完成扫码，并给小助理发送第一条消息。工作台内置技能列表和 GitHub 说明预览。实际技能安装沿用本机 Codex 技能安装器和 SkillScan。
 
 安装包使用临时签名或无发布者签名。第三方分发可另行配置 Apple 开发者公证和 Windows 代码签名。
 
